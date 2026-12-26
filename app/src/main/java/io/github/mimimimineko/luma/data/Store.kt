@@ -10,6 +10,7 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
+import io.github.mimimimineko.luma.model.Defaults
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Source
 import java.io.InputStream
@@ -27,7 +28,7 @@ object ConfigSerializer : Serializer<LumaConfig> {
     override val defaultValue get() = LumaConfig()
 
     override suspend fun readFrom(input: InputStream): LumaConfig = try {
-        LumaJson.decodeFromString(input.readBytes().decodeToString())
+        LumaJson.decodeFromString<LumaConfig>(input.readBytes().decodeToString()).let { it.copy(board = Defaults.renew(it.board)) }
     } catch (e: SerializationException) {
         throw CorruptionException("設定ファイルを読めません", e)
     }

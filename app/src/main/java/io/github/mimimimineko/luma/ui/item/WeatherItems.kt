@@ -147,6 +147,23 @@ fun ItemScope.Weekly() = WithWeather("週間天気") { w, title ->
 }
 
 @Composable
+fun ItemScope.WeeklyStrip() = WithWeather("週間天気") { w, title ->
+    val today = data.now.toLocalDate()
+    val days = w.days.filter { !it.date.isBefore(today) }.take((item.w * 1.2f).toInt().coerceIn(2, 7))
+    Column(Modifier.fillMaxSize()) {
+        if (data.weatherStale) Words(title, small)
+        Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for (d in days) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(if (d.date == today) "今日" else "${d.date.dayOfMonth} ${d.date.shortWeekday()}", small, tone.muted, bold = false)
+                SkyIcon(d.sky, cell * 0.44f)
+                Words(d.high.degrees(), normal)
+                if (roomy) Words(d.low.degrees(), small, tone.muted, bold = false)
+            }
+        }
+    }
+}
+
+@Composable
 fun ItemScope.RainText() = WithWeather("雨") { w, title ->
     Titled(title) { Big(RainWords.of(w, data.now.toLocalDateTime()), Modifier.weight(1f), numbers = false, max = cell * 0.7f) }
 }

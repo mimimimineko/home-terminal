@@ -32,7 +32,11 @@ data class Place(val name: String, val latitude: Double, val longitude: Double)
 
 /** トークンはここには入れない。[io.github.mimimimineko.luma.data.SecretStore] を参照。 */
 @Serializable
-data class Server(val url: String = "") {
+data class Server(
+    val url: String = "",
+    /** 本人が信頼した証明書の SHA-256。公的に確認できる証明書なら空のまま。 */
+    val certificate: String = "",
+) {
     val enabled get() = url.isNotBlank()
 }
 

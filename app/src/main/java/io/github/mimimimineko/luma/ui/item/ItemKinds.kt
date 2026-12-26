@@ -68,7 +68,7 @@ object ItemKinds {
             "hourly", "時間ごとの天気", "天気", 6, 2,
             listOf(ItemView("table", "一覧") { HourlyTable() }, ItemView("graph", "気温のグラフ") { HourlyGraph() }),
         ),
-        ItemKind("weekly", "週間天気", "天気", 5, 4, listOf(ItemView("list", "一覧") { Weekly() })),
+        ItemKind("weekly", "週間天気", "天気", 5, 4, listOf(ItemView("list", "縦に並べる") { Weekly() }, ItemView("strip", "横に並べる") { WeeklyStrip() })),
         ItemKind(
             "rain", "雨の予報", "天気", 5, 2,
             listOf(ItemView("bars", "棒") { RainBars() }, ItemView("words", "ことば") { RainText() }),

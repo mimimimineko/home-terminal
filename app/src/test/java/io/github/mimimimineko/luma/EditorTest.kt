@@ -45,6 +45,29 @@ class EditorTest {
     }
 
     @Test
+    fun screensCanBeReordered() {
+        fun order() = state.scene.screens.map { it.id }
+        assertFalse("最後の画面はそれより後ろへ行けない", state.canMoveScreen(1))
+        state.moveScreen(-1)
+        assertEquals(listOf("day-1", "day-3", "day-2"), order())
+        assertEquals("動かした画面を開いたまま", "day-3", state.screen.id)
+        state.moveScreen(-1)
+        state.moveScreen(-1)
+        assertEquals(listOf("day-3", "day-1", "day-2"), order())
+        state.undo()
+        assertEquals(listOf("day-1", "day-3", "day-2"), order())
+    }
+
+    @Test
+    fun rehearsalStartsFromTheScreenBefore() {
+        state.rehearse()
+        assertEquals("day-2" to "day-3", state.rehearsal!!.let { it.from.id to it.to.id })
+        state.openScene("night")
+        state.rehearse()
+        assertEquals("1枚だけなら前の時間帯から", "day-3" to "night-1", state.rehearsal!!.let { it.from.id to it.to.id })
+    }
+
+    @Test
     fun undoingANewScreenStillShowsAnExistingOne() {
         state.addScreen(copyCurrent = true)
         state.undo()

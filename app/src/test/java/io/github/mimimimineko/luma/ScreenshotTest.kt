@@ -15,9 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -25,17 +28,24 @@ import io.github.mimimimineko.luma.data.Sky
 import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.ScreenView
+import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
 import io.github.mimimimineko.luma.ui.theme.AppChrome
 import io.github.mimimimineko.luma.ui.theme.Mood
 import io.github.mimimimineko.luma.ui.theme.NatureTheme
+import io.github.mimimimineko.luma.ui.theme.Themes
 import java.time.Clock
 import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +97,34 @@ class ScreenshotTest {
 
     @Test
     fun editor() = Samples.data(sky = Sky.SUNNY).let { shoot("editor", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) } }
+
+    @Test
+    fun editorItem() = Samples.data(sky = Sky.SUNNY).let {
+        shoot("editor-item", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) }
+        compose.onNodeWithContentDescription("雨の予報").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/screens/editor-item.png")
+    }
+
+    /** すべての項目を透明にして、景色のいろいろな場所に置く。 */
+    private fun clear(name: String, at: LocalDateTime, sky: Sky, kinds: List<String>) {
+        val items = kinds.mapIndexed { i, kind -> Item("$i", kind, i % 3 * 4, i / 3 * 2, 4, 2, tone = Item.TONE_CLEAR) }
+        val data = Samples.data(at, sky, alerts = true)
+        val screen = Screen("clear", items)
+        for (item in items) for (theme in Themes.all) {
+            val mood = moodOf(screen, 0, data)
+            val area = Rect(item.x / 12f, item.y / 8f, item.right / 12f, item.bottom / 8f)
+            assertEquals("${theme.label}の${item.kind}", Color.Transparent, theme.tone(theme.look(mood), mood, item, area).fill)
+        }
+        shoot(name, data) { ScreenView(items, NatureTheme, moodOf(screen, 0, data), data) }
+    }
+
+    private val some = ItemKinds.all.map { it.id }
+
+    @Test fun clearDay() = clear("clear-day", at(14, 32), Sky.SUNNY, some.take(12))
+    @Test fun clearDayRest() = clear("clear-day-rest", at(11, 0, 5, 3), Sky.CLOUDY, some.reversed().take(12))
+    @Test fun clearNight() = clear("clear-night", at(22, 48), Sky.SUNNY, some.take(12))
+    @Test fun clearEvening() = clear("clear-evening", at(17, 0, 10, 14), Sky.PARTLY, some.reversed().take(12))
 
     @Test
     @Config(qualifiers = "w412dp-h900dp-port-xhdpi")

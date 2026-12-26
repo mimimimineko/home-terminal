@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.foundation.layout.Spacer
 import io.github.mimimimineko.luma.data.TimeOfDay
@@ -40,19 +41,21 @@ object NatureTheme : LumaTheme {
         return Look(sky, tones, Fonts.maru, Fonts.maru, corner = 0.26f)
     }
 
-    /** 空と手前の丘の上だけは文字を直に置く。景色に重なるところは、読めるように地を敷く。 */
+    /** 透明を選んだ項目は、どこに置いても地を敷かない。景色に重なるところでは、文字を縁取って読めるようにする。 */
     override fun tone(look: Look, mood: Mood, item: Item, area: Rect): Tone {
         val chosen = super.tone(look, mood, item, area)
-        if (item.tone != Item.TONE_CLEAR || item.kind == "clock") return chosen
+        if (item.tone != Item.TONE_CLEAR) return chosen
         val openSide = if (mood.clockOnRight) area.left >= 0.45f else area.right <= 0.6f
         return when {
-            area.top >= NatureScene.FOREGROUND -> Tone(Color.Transparent, cream)
             area.bottom <= 0.51f && openSide -> chosen
-            else -> look.tones[Item.TONE_PLAIN]
+            mood.timeOfDay == TimeOfDay.NIGHT -> chosen.copy(halo = look.ground)
+            area.center.y >= NatureScene.FOREGROUND -> Tone(Color.Transparent, cream, cream, halo = shade)
+            else -> chosen.copy(halo = lerp(look.ground, Color.White, 0.6f))
         }
     }
 
     private val cream = Color(0xFFFFF6E3)
+    private val shade = Color(0xFF1C3540)
 
     @Composable
     override fun Backdrop(look: Look, mood: Mood) {

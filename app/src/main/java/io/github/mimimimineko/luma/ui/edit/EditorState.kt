@@ -12,6 +12,9 @@ import io.github.mimimimineko.luma.ui.item.ItemKind
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import java.util.UUID
 
+/** [number] は、続けて試したときに最初からやり直すための番号。 */
+data class Rehearsal(val from: Screen, val to: Screen, val number: Int)
+
 /** 配置画面の操作。変えるたびに保存し、元に戻せるように前の状態を覚えておく。 */
 class EditorState(board: Board, sceneId: String, screenId: String, private val onChange: (Board) -> Unit) {
     var board by mutableStateOf(board)
@@ -123,6 +126,38 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
             },
         )
         openScreen(next.id)
+    }
+
+    fun canMoveScreen(by: Int) = scene.screens.indexOf(screen) + by in scene.screens.indices
+
+    /** いま開いている画面を、出てくる順番の中で前後に動かす。 */
+    fun moveScreen(by: Int) {
+        if (!canMoveScreen(by)) return
+        val moved = screen
+        change(
+            board.updateScene(sceneId) { s ->
+                val at = s.screens.indexOf(moved)
+                s.copy(screens = (s.screens - moved).toMutableList().apply { add(at + by, moved) })
+            },
+        )
+    }
+
+    /** 切り替わる動きの試し見。終わったら null に戻す。 */
+    var rehearsal by mutableStateOf<Rehearsal?>(null)
+        private set
+
+    /** 1つ前に出る画面から、いまの画面へ切り替わるところを見せる。 */
+    fun rehearse() {
+        val screens = scene.screens
+        val before = if (screens.size > 1) screens[(screens.indexOf(screen) - 1).mod(screens.size)] else {
+            val scenes = board.scenes.sortedBy { it.startMinute }
+            scenes[(scenes.indexOf(scene) - 1).mod(scenes.size)].screens.last()
+        }
+        rehearsal = Rehearsal(before, screen, (rehearsal?.number ?: 0) + 1)
+    }
+
+    fun endRehearsal() {
+        rehearsal = null
     }
 
     fun removeScreen() {

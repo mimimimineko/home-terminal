@@ -21,8 +21,11 @@ object Fonts {
     val mincho = FontFamily(Font(R.font.zen_mincho_bold, FontWeight.Bold))
 }
 
-/** 項目の地の色と文字色。fill が透明なら背景の上に直に置く。 */
-data class Tone(val fill: Color, val ink: Color, val muted: Color = ink.copy(alpha = 0.78f))
+/**
+ * 項目の地の色と文字色。fill が透明なら背景の上に直に置く。
+ * [halo] は、絵の上に直に置いても読めるように文字や線を縁取る色。
+ */
+data class Tone(val fill: Color, val ink: Color, val muted: Color = ink.copy(alpha = 0.78f), val halo: Color? = null)
 
 /** いまの条件でのテーマの見た目。 */
 data class Look(

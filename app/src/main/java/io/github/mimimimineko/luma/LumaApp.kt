@@ -7,6 +7,7 @@ import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.KeystoreSecretStore
 import io.github.mimimimineko.luma.data.OpenMeteo
+import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
 import io.github.mimimimineko.luma.data.configStore
 import io.github.mimimimineko.luma.display.DisplayController
@@ -40,6 +41,7 @@ open class LumaApp : Application() {
     protected open fun createHttp() = Http()
     val http by lazy { createHttp() }
     val openMeteo by lazy { OpenMeteo(http) }
+    val places by lazy { PlaceFinder(openMeteo) { resources.openRawResource(R.raw.municipalities).bufferedReader().use { it.readLines() } } }
     val secrets: SecretStore by lazy { KeystoreSecretStore(this) }
     val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo) }
     val display by lazy { DisplayController(this, scope, settings) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }

@@ -11,8 +11,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.timeOfDay
@@ -27,6 +33,9 @@ import io.github.mimimimineko.luma.ui.theme.Look
 import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Mood
 import io.github.mimimimineko.luma.ui.theme.Tone
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 fun moodOf(screen: Screen, index: Int, data: BoardData, portrait: Boolean = false): Mood {
     val clock = screen.items.firstOrNull { it.kind == "clock" }
@@ -75,6 +84,27 @@ fun ScreenView(
     }
 }
 
+/** 文字も記号もグラフも同じように縁取る。中身の形を [color] で塗り、少しずつずらして下に重ねる。 */
+private fun Modifier.halo(color: Color, width: Dp): Modifier = drawWithCache {
+    val content = obtainGraphicsLayer()
+    val shape = obtainGraphicsLayer().apply {
+        colorFilter = ColorFilter.tint(color)
+        compositingStrategy = CompositingStrategy.Offscreen
+    }
+    val offsets = List(HALO_STEPS) { i ->
+        val angle = 2 * PI * i / HALO_STEPS
+        Offset(cos(angle).toFloat(), sin(angle).toFloat()) * width.toPx()
+    }
+    onDrawWithContent {
+        content.record { this@onDrawWithContent.drawContent() }
+        shape.record { drawLayer(content) }
+        for (o in offsets) translate(o.x, o.y) { drawLayer(shape) }
+        drawLayer(content)
+    }
+}
+
+private const val HALO_STEPS = 12
+
 @Composable
 private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp) {
     val kind = ItemKinds.of(item.kind) ?: return
@@ -83,6 +113,7 @@ private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp) 
         Modifier.fillMaxSize().padding(cell * 0.05f)
             .clip(RoundedCornerShape(cell * look.corner))
             .background(tone.fill)
+            .then(tone.halo?.let { Modifier.halo(it, cell * 0.035f) } ?: Modifier)
             .padding(horizontal = cell * (if (filled) 0.22f else 0.12f), vertical = cell * (if (filled && item.h > 1) 0.14f else 0.04f)),
     ) {
         kind.view(item.view).content(ItemScope(data, item, look, tone, cell))

@@ -78,7 +78,7 @@ fun ItemScope.AlertList() {
         Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
             for (a in alerts.take(rows)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(cell * 0.12f)) {
                 Box(Modifier.background(tone.ink).padding(horizontal = cell * 0.09f, vertical = cell * 0.02f)) {
-                    Words(a.severity.label, small, if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else look.ground)
+                    Words(a.severity.label, small, if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else tone.halo ?: look.ground)
                 }
                 Column(Modifier.weight(1f)) {
                     Words(a.title, normal)

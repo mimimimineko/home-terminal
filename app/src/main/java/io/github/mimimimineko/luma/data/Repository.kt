@@ -2,6 +2,7 @@ package io.github.mimimimineko.luma.data
 
 import io.github.mimimimineko.luma.model.Metric
 import io.github.mimimimineko.luma.model.Place
+import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Source
 import java.io.IOException
@@ -62,7 +63,7 @@ class DataRepository(
     fun start() {
         scope.launch { settings.map { it.place }.distinctUntilChanged().collectLatest(::pollWeather) }
         scope.launch {
-            val connections = settings.map { Connections(it.grafana.url, it.zabbix.url, it.metrics, it.pollSeconds) }.distinctUntilChanged()
+            val connections = settings.map { Connections(it.grafana, it.zabbix, it.metrics, it.pollSeconds) }.distinctUntilChanged()
             combine(connections, secretsVersion) { c, _ -> c }.collectLatest(::pollMonitor)
         }
     }
@@ -74,15 +75,15 @@ class DataRepository(
 
     fun tokensChanged() = secretsVersion.update { it + 1 }
 
-    fun source(kind: Source, url: String): MonitorSource = when (kind) {
-        Source.GRAFANA -> GrafanaSource(http, url, secrets.token(kind))
-        Source.ZABBIX -> ZabbixSource(http, url, secrets.token(kind))
+    fun source(kind: Source, server: Server): MonitorSource = when (kind) {
+        Source.GRAFANA -> GrafanaSource(http.trusting(server.certificate), server.url, secrets.token(kind))
+        Source.ZABBIX -> ZabbixSource(http.trusting(server.certificate), server.url, secrets.token(kind))
     }
 
     private suspend fun pollWeather(place: Place) {
         _weather.value = Feed()
         Poller(WEATHER_INTERVAL, wake).run {
-            attempt({ value -> _weather.update { it.succeeded(value, clock.instant()) } }, { m -> _weather.update { it.failed(m) } }) {
+            attempt({ value -> _weather.update { it.succeeded(value, clock.instant()) } }, { e -> _weather.update { it.failed(e.words) } }) {
                 openMeteo.forecast(place)
             }
         }
@@ -90,22 +91,22 @@ class DataRepository(
 
     private suspend fun pollMonitor(c: Connections) = coroutineScope {
         val sources = buildList {
-            if (c.grafana.isNotBlank()) add(source(Source.GRAFANA, c.grafana))
-            if (c.zabbix.isNotBlank()) add(source(Source.ZABBIX, c.zabbix))
+            if (c.grafana.enabled) add(source(Source.GRAFANA, c.grafana))
+            if (c.zabbix.enabled) add(source(Source.ZABBIX, c.zabbix))
         }
         _monitor.value = MonitorState(sources.associate { it.source to Feed() }, c.metrics.associate { it.id to Feed() })
         val interval = Duration.ofSeconds(c.pollSeconds.toLong().coerceAtLeast(15))
         for (source in sources) {
             launch {
                 Poller(interval, wake).run {
-                    attempt({ v -> updateSource(source.source) { it.succeeded(v, clock.instant()) } }, { m -> updateSource(source.source) { it.failed(m) } }) {
+                    attempt({ v -> updateSource(source.source) { it.succeeded(v, clock.instant()) } }, { e -> updateSource(source.source, (e as? SourceException)?.certificate) { it.failed(e.words) } }) {
                         source.status()
                     }
                 }
             }
             for (metric in c.metrics.filter { it.source == source.source }) launch {
                 Poller(interval, wake).run {
-                    attempt({ v -> updateSeries(metric.id) { it.succeeded(v, clock.instant()) } }, { m -> updateSeries(metric.id) { it.failed(m) } }) {
+                    attempt({ v -> updateSeries(metric.id) { it.succeeded(v, clock.instant()) } }, { e -> updateSeries(metric.id) { it.failed(e.words) } }) {
                         source.series(metric, clock.instant())
                     }
                 }
@@ -113,23 +114,30 @@ class DataRepository(
         }
     }
 
-    private fun updateSource(kind: Source, change: (Feed<SourceStatus>) -> Feed<SourceStatus>) =
-        _monitor.update { it.copy(sources = it.sources + (kind to change(it.sources[kind] ?: Feed()))) }
+    private fun updateSource(kind: Source, rejected: ServerCertificate? = null, change: (Feed<SourceStatus>) -> Feed<SourceStatus>) =
+        _monitor.update {
+            it.copy(
+                sources = it.sources + (kind to change(it.sources[kind] ?: Feed())),
+                rejected = if (rejected == null) it.rejected - kind else it.rejected + (kind to rejected),
+            )
+        }
 
     private fun updateSeries(id: String, change: (Feed<Series>) -> Feed<Series>) =
         _monitor.update { it.copy(series = it.series + (id to change(it.series[id] ?: Feed()))) }
 
-    private suspend fun <T> attempt(onSuccess: (T) -> Unit, onFailure: (String) -> Unit, load: suspend () -> T): Boolean = try {
+    private suspend fun <T> attempt(onSuccess: (T) -> Unit, onFailure: (IOException) -> Unit, load: suspend () -> T): Boolean = try {
         onSuccess(load())
         true
     } catch (e: IOException) {
-        onFailure(e.message ?: "通信に失敗しました")
+        onFailure(e)
         false
     }
 
+    private val IOException.words get() = message ?: "通信に失敗しました"
+
     private data class Connections(
-        val grafana: String,
-        val zabbix: String,
+        val grafana: Server,
+        val zabbix: Server,
         val metrics: List<Metric>,
         val pollSeconds: Int,
     )

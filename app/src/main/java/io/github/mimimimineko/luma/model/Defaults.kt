@@ -14,9 +14,9 @@ object Defaults {
         item("clock", 0, 0, 7, 3, tone = CLEAR),
         item("date", 0, 3, 6, 1, tone = CLEAR),
         item("weather", 0, 6, 4, 2, tone = CLEAR),
-        item("rain", 4, 6, 3, 2, "words", tone = CLEAR),
-        item("monitor", 7, 6, 2, 2, tone = CLEAR),
+        item("weekly", 4, 6, 5, 2, "strip", tone = CLEAR),
         item("sun", 9, 6, 3, 2, "list", tone = CLEAR),
+        item("monitor", 9, 0, 3, 2, tone = CLEAR),
     )
 
     val scenes: List<Scene>
@@ -70,10 +70,12 @@ object Defaults {
                 screens = listOf(
                     Screen(
                         "night-1", ground = 5, staySeconds = 0, items = listOf(
-                            item("clock", 0, 0, 12, 6, tone = CLEAR),
-                            item("date", 0, 6, 5, 2, tone = CLEAR),
-                            item("weather", 5, 6, 4, 2, "tomorrow", tone = CLEAR),
-                            item("monitor", 9, 6, 3, 2, tone = CLEAR),
+                            item("clock", 0, 0, 12, 5, tone = CLEAR),
+                            item("date", 0, 5, 5, 1, tone = CLEAR),
+                            item("monitor", 9, 5, 3, 1, tone = CLEAR),
+                            item("weather", 0, 6, 4, 2, "tomorrow", tone = CLEAR),
+                            item("weekly", 4, 6, 5, 2, "strip", tone = CLEAR),
+                            item("sun", 9, 6, 3, 2, "list", tone = CLEAR),
                         ),
                     ),
                 ),
@@ -112,8 +114,30 @@ object Defaults {
             item("clock", 5, 0, 7, 3, tone = CLEAR),
             item("date", 5, 3, 7, 1, tone = CLEAR),
             item("hourly", 0, 4, 7, 2, "table"),
-            item("rain", 0, 6, 7, 2, "bars", tone = 2),
+            item("rain", 0, 6, 4, 2, "bars", tone = 2),
+            item("sun", 4, 6, 3, 2, "list"),
             item("weekly", 7, 4, 5, 4),
         ),
     )
+
+    /**
+     * 前の版の初期画面のまま、手を加えていない時間帯だけを、いまの初期画面に入れ替える。
+     * 設定は配置ごと保存されるので、こうしないと初期画面の改良が届かない。
+     */
+    fun renew(board: Board): Board {
+        val current = scenes.associateBy { it.id }
+        return board.copy(scenes = board.scenes.map { if (signature(it) in retired) current[it.id] ?: it else it })
+    }
+
+    /** 見た目を決める値だけをつないだもの。項目に新しい値を足しても、前の版のものと比べられる。 */
+    internal fun signature(scene: Scene): Int = buildString {
+        append(scene.id).append(scene.startMinute)
+        for (s in scene.screens) {
+            append('|').append(listOf(s.id, s.ground, s.staySeconds, s.motion))
+            for (i in s.items) append(listOf(i.kind, i.x, i.y, i.w, i.h, i.view, i.tone, i.showWhen.name, i.options.toSortedMap()))
+        }
+    }.hashCode()
+
+    /** 前の版の初期画面の [signature]。初期画面を変えるときは、変える前の値をここに足す。 */
+    private val retired = setOf(384062422, 1233968159, -1364028269)
 }

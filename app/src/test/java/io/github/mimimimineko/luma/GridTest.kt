@@ -3,6 +3,8 @@ package io.github.mimimimineko.luma
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Defaults
 import io.github.mimimimineko.luma.model.Grid
+import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import org.junit.Assert.assertEquals
@@ -73,6 +75,35 @@ class GridTest {
                 assertTrue(i.toString(), i.view.isEmpty() || kind!!.views.any { it.id == i.view })
             }
         }
+    }
+
+    @Test
+    fun everySceneShowsTheWeekAndTheSun() {
+        for (scene in Defaults.scenes) {
+            val kinds = scene.screens.first().items.map { it.kind }
+            assertTrue(scene.label, "weekly" in kinds && "sun" in kinds)
+        }
+    }
+
+    /** 0.1.0 の夜の画面。保存されていても、触っていなければ新しくなる。 */
+    @Test
+    fun untouchedScenesFromTheLastVersionAreRenewed() {
+        val old = Scene(
+            "night", "夜", 20 * 60,
+            listOf(
+                Screen(
+                    "night-1", ground = 5, staySeconds = 0, items = listOf(
+                        Item("a", "clock", 0, 0, 12, 6, tone = 5), Item("b", "date", 0, 6, 5, 2, tone = 5),
+                        Item("c", "weather", 5, 6, 4, 2, "tomorrow", 5), Item("d", "monitor", 9, 6, 3, 2, tone = 5),
+                    ),
+                ),
+            ),
+        )
+        val now = Defaults.scenes.last()
+        assertEquals(now, Defaults.renew(Board(scenes = listOf(old))).scenes.single())
+        val moved = old.copy(screens = old.screens.map { s -> s.copy(items = s.items.map { if (it.kind == "date") it.copy(w = 4) else it }) })
+        assertEquals("自分で変えた画面はそのまま", moved, Defaults.renew(Board(scenes = listOf(moved))).scenes.single())
+        assertEquals(Board(), Defaults.renew(Board()))
     }
 
     @Test

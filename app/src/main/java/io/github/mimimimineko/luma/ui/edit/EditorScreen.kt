@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,14 +35,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -61,9 +66,14 @@ import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.ItemOption
 import io.github.mimimimineko.luma.ui.moodOf
+import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
+import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Themes
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val accent = Color(0xFF1A659C)
 
@@ -74,21 +84,26 @@ fun EditorScreen(board: Board, data: BoardData, sceneId: String, screenId: Strin
     Surface(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val wide = maxWidth > 700.dp
+            val side = rememberScrollState()
+            LaunchedEffect(state.selectedId, state.screenId) { side.scrollTo(0) }
+            val scope = rememberCoroutineScope()
+            val toPalette: () -> Unit = {
+                state.selectedId = null
+                scope.launch { side.animateScrollTo(0) }
+            }
             if (wide) Row(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                    Header(state, onClose)
+                    Header(state, toPalette, onClose)
                     Preview(state, data)
                     Screens(state)
-                    Palette(state)
                 }
-                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) { Inspector(state, data) }
+                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(side), Arrangement.spacedBy(14.dp)) { Inspector(state, data) }
             } else Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(12.dp)) {
-                Header(state, onClose)
+                Header(state, toPalette, onClose)
                 Preview(state, data)
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(side), Arrangement.spacedBy(14.dp)) {
                     Screens(state)
                     Inspector(state, data)
-                    Palette(state)
                 }
             }
         }
@@ -96,12 +111,13 @@ fun EditorScreen(board: Board, data: BoardData, sceneId: String, screenId: Strin
 }
 
 @Composable
-private fun Header(state: EditorState, onClose: () -> Unit) = FlowRow(
+private fun Header(state: EditorState, onAdd: () -> Unit, onClose: () -> Unit) = FlowRow(
     Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.Center,
 ) {
     for (scene in state.board.scenes) Chip(scene.label, scene.id == state.sceneId) { state.openScene(scene.id) }
     OutlinedButton(state::undo, enabled = state.canUndo) { Text("元に戻す") }
     OutlinedButton(state::redo, enabled = state.canRedo) { Text("やり直す") }
+    Button(onAdd) { Text("＋ 項目を足す") }
     Button(onClose) { Text("完了") }
 }
 
@@ -117,24 +133,44 @@ private fun Group(title: String, content: @Composable FlowRowScope.() -> Unit) =
 @Composable
 private fun Screens(state: EditorState) = Column {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.scene.screens.forEachIndexed { i, s -> Chip("画面${i + 1}", s.id == state.screen.id) { state.openScreen(s.id) } }
+        state.scene.screens.forEachIndexed { i, s ->
+            key(s.id) {
+                FilterChip(s.id == state.screen.id, { state.openScreen(s.id) }, { Text("画面${i + 1}") }, Modifier.dragToReorder(s.id, state))
+            }
+        }
         OutlinedButton({ state.addScreen(copyCurrent = false) }) { Text("画面を追加") }
+        if (state.scene.screens.size > 1) {
+            OutlinedButton({ state.moveScreen(-1) }, enabled = state.canMoveScreen(-1)) { Text("順番を前へ") }
+            OutlinedButton({ state.moveScreen(1) }, enabled = state.canMoveScreen(1)) { Text("順番を後ろへ") }
+        }
     }
     if (state.message.isNotEmpty()) Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
 }
 
+/** 画面の名前を横へ引くと、となりと順番が入れ替わる。 */
+private fun Modifier.dragToReorder(screenId: String, state: EditorState) = pointerInput(screenId) {
+    var moved = 0f
+    detectHorizontalDragGestures(
+        onDragStart = {
+            moved = 0f
+            state.openScreen(screenId)
+        },
+    ) { change, dx ->
+        change.consume()
+        moved += dx
+        if (abs(moved) >= size.width) {
+            val step = if (moved > 0) 1 else -1
+            state.moveScreen(step)
+            moved -= step * size.width
+        }
+    }
+}
+
 @Composable
-private fun Palette(state: EditorState) {
-    var category by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("項目を足す", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("すべて", category == null) { category = null }
-            for (c in ItemKinds.categories) Chip(c, c == category) { category = c }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (kind in ItemKinds.all) if (category == null || kind.category == category) OutlinedButton({ state.add(kind) }) { Text(kind.label) }
-        }
+private fun Palette(state: EditorState) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("項目を足す", style = MaterialTheme.typography.headlineSmall)
+    for (category in ItemKinds.categories) Group(category) {
+        for (kind in ItemKinds.all) if (kind.category == category) OutlinedButton({ state.add(kind) }) { Text(kind.label) }
     }
 }
 
@@ -204,8 +240,31 @@ private fun Preview(state: EditorState, data: BoardData) {
                 Alignment.Center,
             ) { Box(Modifier.size(22.dp).background(Color.White, CircleShape).border(4.dp, accent, CircleShape)) }
         }
+
+        state.rehearsal?.let { key(it.number) { Stage(it, state, theme, data) } }
     }
 }
+
+/** 編集中の画面の上に重ねて、切り替わるところだけを見せる。 */
+@Composable
+private fun Stage(rehearsal: Rehearsal, state: EditorState, theme: LumaTheme, data: BoardData) {
+    var arrived by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(BEFORE_MILLIS)
+        arrived = true
+        delay(AFTER_MILLIS)
+        state.endRehearsal()
+    }
+    MotionHost(arrived, rehearsal.to.motion, Modifier.fillMaxSize().semantics { contentDescription = "動きの試し見" }) { after ->
+        val screen = if (after) rehearsal.to else rehearsal.from
+        ScreenView(screen.items, theme, moodOf(screen, state.scene.screens.indexOfFirst { it.id == screen.id }.coerceAtLeast(0), data), data, edge = 0.dp)
+    }
+}
+
+private const val BEFORE_MILLIS = 400L
+
+/** いちばん長い動きが終わって、少し見られるまで。 */
+private const val AFTER_MILLIS = 1_700L
 
 /** 指に触れてから離すまでの移動量を渡す。少し動くまでは、押しただけとして扱う。 */
 private suspend fun PointerInputScope.gridDrag(
@@ -235,7 +294,10 @@ private suspend fun PointerInputScope.gridDrag(
 @Composable
 private fun Inspector(state: EditorState, data: BoardData) {
     val item = state.selected
-    if (item == null) ScreenInspector(state) else ItemInspector(state, item, data)
+    if (item == null) {
+        Palette(state)
+        ScreenInspector(state)
+    } else ItemInspector(state, item, data)
 }
 
 @Composable
@@ -262,8 +324,8 @@ private fun ItemInspector(state: EditorState, item: Item, data: BoardData) {
         }
     }
     val look = Themes.of(state.board.theme).look(moodOf(state.screen, 0, data))
-    if (look.tones.distinct().size > 1) Group("色") {
-        look.tones.forEachIndexed { i, tone -> Swatch(toneNames[i], if (i == Item.TONE_CLEAR) look.ground else tone.fill, i == item.tone) { state.changeSelected { it.copy(tone = i) } } }
+    if (look.tones.distinct().size > 1) Group("背景の色: ${toneNames[item.tone.coerceIn(toneNames.indices)]}") {
+        look.tones.forEachIndexed { i, tone -> Swatch(toneNames[i], tone.fill, i == item.tone) { state.changeSelected { it.copy(tone = i) } } }
     }
     Group("大きさ") {
         OutlinedButton({ state.put(item.copy(w = item.w - 1)) }, enabled = item.w > Grid.MIN_W) { Text("狭く") }
@@ -278,7 +340,7 @@ private fun ItemInspector(state: EditorState, item: Item, data: BoardData) {
         OutlinedButton(state::duplicate) { Text("複製") }
         OutlinedButton(state::remove) { Text("外す") }
     }
-    OutlinedButton({ state.selectedId = null }) { Text("画面全体の設定に戻る") }
+    OutlinedButton({ state.selectedId = null }) { Text("項目を足す、画面全体の設定") }
 }
 
 @Composable
@@ -300,9 +362,15 @@ private fun ScreenInspector(state: EditorState) {
         for ((seconds, label) in stays) Chip(label, seconds == screen.staySeconds) { state.changeScreen { it.copy(staySeconds = seconds) } }
     }
     Group("この画面へ切り替わる動き") {
-        Chip("おまかせ", screen.motion == Screen.MOTION_AUTO) { state.changeScreen { it.copy(motion = Screen.MOTION_AUTO) } }
-        for (m in Motions.all) Chip(m.label, m.id == screen.motion) { state.changeScreen { it.copy(motion = m.id) } }
+        fun choose(id: String) {
+            state.changeScreen { it.copy(motion = id) }
+            state.rehearse()
+        }
+        Chip("おまかせ", screen.motion == Screen.MOTION_AUTO) { choose(Screen.MOTION_AUTO) }
+        for (m in Motions.all) Chip(m.label, m.id == screen.motion) { choose(m.id) }
+        OutlinedButton(state::rehearse) { Text("もう一度見る") }
     }
+    Text("選ぶと、見本の画面でその動きを試せます", style = MaterialTheme.typography.bodyMedium)
     Group("「${state.scene.label}」が始まる時刻") {
         val start = state.scene.startMinute
         fun shift(by: Int) = state.change(state.board.updateScene(state.sceneId) { it.copy(startMinute = (start + by).mod(24 * 60)) })
@@ -320,7 +388,7 @@ private fun ScreenInspector(state: EditorState) {
 private fun Swatch(name: String, color: Color, isSelected: Boolean, onClick: () -> Unit) = Box(
     Modifier.padding(vertical = 4.dp).size(44.dp)
         .then(if (isSelected) Modifier.border(4.dp, accent, CircleShape) else Modifier)
-        .padding(6.dp).clip(CircleShape).background(color).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+        .padding(6.dp).clip(CircleShape).background(color).then(if (color == Color.Transparent) Modifier.slash(MaterialTheme.colorScheme.outline) else Modifier).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
         .semantics {
             contentDescription = name
             selected = isSelected
@@ -328,5 +396,8 @@ private fun Swatch(name: String, color: Color, isSelected: Boolean, onClick: () 
         .clickable(onClick = onClick),
 )
 
-private val toneNames = listOf("標準", "濃い色", "青", "緑", "橙", "背景と同じ")
+/** 「色なし」を表す斜めの線。 */
+private fun Modifier.slash(color: Color) = drawBehind { drawLine(color, Offset(0f, size.height), Offset(size.width, 0f), 2.dp.toPx()) }
+
+private val toneNames = listOf("標準", "濃い色", "青", "緑", "橙", "透明")
 private val stays = listOf(30 to "30秒", 60 to "1分", 300 to "5分", 0 to "切り替えない")

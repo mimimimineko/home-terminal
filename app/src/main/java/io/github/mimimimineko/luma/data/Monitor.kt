@@ -34,6 +34,8 @@ interface MonitorSource {
 data class MonitorState(
     val sources: Map<Source, Feed<SourceStatus>> = emptyMap(),
     val series: Map<String, Feed<Series>> = emptyMap(),
+    /** 確認できずに断った証明書。信頼するかを設定画面で本人に尋ねる。 */
+    val rejected: Map<Source, ServerCertificate> = emptyMap(),
 ) {
     val configured get() = sources.isNotEmpty()
 

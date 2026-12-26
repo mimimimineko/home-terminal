@@ -47,6 +47,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mimimimineko.luma.LumaApp
+import io.github.mimimimineko.luma.data.ServerCertificate
 import io.github.mimimimineko.luma.display.LightPolicy
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.WakePermission
@@ -62,6 +63,7 @@ import io.github.mimimimineko.luma.model.Source
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.theme.Themes
 import java.io.IOException
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -255,7 +257,7 @@ private fun WeatherSection(app: LumaApp, data: BoardData) {
             message = "探しています"
             scope.launch {
                 try {
-                    results = app.openMeteo.search(query)
+                    results = app.places.search(query)
                     message = if (results.isEmpty()) "見つかりません。「横浜市」のように短い名前で試してください" else ""
                 } catch (e: IOException) {
                     message = e.message.orEmpty()
@@ -271,7 +273,7 @@ private fun WeatherSection(app: LumaApp, data: BoardData) {
             query = ""
         }) { Text(place.name) }
     }
-    Note("天気データ: Open-Meteo.com（CC BY 4.0）")
+    Note("天気データ: Open-Meteo.com（CC BY 4.0）。市区町村の位置: Geolonia 住所データ（CC BY 4.0）を加工")
 }
 
 @Composable
@@ -312,7 +314,8 @@ private fun ServerForm(app: LumaApp, source: Source, server: Server, data: Board
             Button({
                 if (token.isNotBlank()) app.secrets.setToken(source, token)
                 token = ""
-                onSave(Server(url.trim()))
+                // 別のサーバーに変えたら、前のサーバーの証明書への信頼は引き継がない。
+                onSave(if (url.trim() == server.url) server else Server(url.trim()))
                 app.data.tokensChanged()
             }, enabled = url.isNotBlank()) { Text("保存してつなぐ") }
             if (server.enabled) OutlinedButton({
@@ -327,8 +330,26 @@ private fun ServerForm(app: LumaApp, source: Source, server: Server, data: Board
                 feed?.value != null -> Note("つながっています。アラート ${feed.value.alerts.size}件" + (feed.value.watched?.let { "、見張っている項目 $it" } ?: ""))
                 else -> Note("確認中")
             }
+            val rejected = data.monitor.rejected[source]
+            if (rejected != null) CertificateQuestion(rejected, changed = server.certificate.isNotEmpty()) {
+                onSave(server.copy(certificate = rejected.fingerprint))
+            } else if (server.certificate.isNotEmpty()) {
+                Note("この端末で信頼した証明書を使っています。")
+                OutlinedButton({ onSave(server.copy(certificate = "")) }) { Text("証明書の信頼をやめる") }
+            }
         }
     }
+}
+
+@Composable
+private fun CertificateQuestion(certificate: ServerCertificate, changed: Boolean, onTrust: () -> Unit) {
+    Note(
+        if (changed) "証明書が、前に信頼したものから変わっています。サーバーの証明書を作り直した覚えがなければ、信頼しないでください。"
+        else "自己証明書のようです。自分のサーバーで間違いなければ、この証明書を信頼するとつながります。",
+        error = changed,
+    )
+    Note("名前: ${certificate.name}\n期限: ${certificate.expires.atZone(ZoneId.systemDefault()).toLocalDate()}\nSHA-256: ${certificate.readable}")
+    Button(onTrust) { Text("この証明書を信頼する") }
 }
 
 @Composable

@@ -17,8 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** 画面にそのまま出せる日本語の理由を持つ失敗。 */
-class SourceException(message: String, cause: Throwable? = null) : IOException(message, cause)
+/** 画面にそのまま出せる日本語の理由を持つ失敗。[certificate] は、確認できずに断った証明書。 */
+class SourceException(message: String, cause: Throwable? = null, val certificate: ServerCertificate? = null) : IOException(message, cause)
 
 val LumaJson = Json {
     ignoreUnknownKeys = true
@@ -34,7 +34,11 @@ class Http(
         // 認証ヘッダーを別のサーバーへ渡さないよう、http と https をまたぐ転送はたどらない。
         .followSslRedirects(false)
         .build(),
+    private val trust: ServerTrust? = null,
 ) {
+    /** 本人が信頼した証明書(SHA-256、なければ空)も通す接続。1つのサーバーだけに使う。 */
+    fun trusting(fingerprint: String): Http = ServerTrust(fingerprint).let { Http(it.install(client), it) }
+
     suspend fun get(url: HttpUrl, token: String? = null): String =
         send(Request.Builder().url(url).bearer(token).build())
 
@@ -51,6 +55,7 @@ class Http(
                 if (!response.isSuccessful) {
                     throw SourceException(
                         when (response.code) {
+                            in 300..399 -> "別のURLへ転送されました。https:// で始まるURLを試してください（${response.code}）"
                             401, 403 -> "トークンが正しくないか、権限が足りません（${response.code}）"
                             404 -> "URLが違うようです（404）"
                             429 -> "アクセスが多すぎて断られました（429）"
@@ -63,15 +68,17 @@ class Http(
         } catch (e: SourceException) {
             throw e
         } catch (e: IOException) {
+            val rejected = trust?.rejected?.takeIf { e is SSLException }
             throw SourceException(
                 when (e) {
                     is UnknownHostException -> "サーバーが見つかりません"
                     is SocketTimeoutException -> "サーバーの返事がありません"
                     is ConnectException -> "サーバーにつながりません"
-                    is SSLException -> "証明書を確認できません"
+                    is SSLException -> if (rejected != null) "サーバーの証明書を確認できません" else "暗号化した接続を始められません"
                     else -> "通信に失敗しました"
                 },
                 e,
+                rejected,
             )
         }
     }
