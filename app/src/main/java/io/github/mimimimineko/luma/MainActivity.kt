@@ -1,0 +1,130 @@
+package io.github.mimimimineko.luma
+
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.mimimimineko.luma.display.DisplayState
+import io.github.mimimimineko.luma.display.Panel
+import io.github.mimimimineko.luma.display.ScreenOffAdmin
+import io.github.mimimimineko.luma.display.ScreenOffService
+import io.github.mimimimineko.luma.model.Severity
+import io.github.mimimimineko.luma.ui.Home
+import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.rememberMinute
+import io.github.mimimimineko.luma.ui.settings.SettingsScreen
+import io.github.mimimimineko.luma.ui.theme.AppChrome
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val app get() = application as LumaApp
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        app.startOnce()
+        setContent { AppChrome { Root(app) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { app.display.state.collect(::apply) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 消灯中に電源ボタンで点けられたら、すぐ消し直さずに少し見せる。
+        if (app.display.state.value.panel == Panel.OFF) app.display.peek()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) app.display.peek()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
+    private fun hideBars() = WindowCompat.getInsetsController(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun apply(state: DisplayState) {
+        window.attributes = window.attributes.apply { screenBrightness = state.brightness }
+        if (state.panel == Panel.OFF) {
+            ScreenOffService.start(this)
+            ScreenOffAdmin.turnOff(this)
+        }
+    }
+}
+
+private const val SETTING_MILLIS = 5 * 60_000L
+
+private enum class Place { HOME, EDIT, SETTINGS }
+
+@Composable
+private fun Root(app: LumaApp) {
+    val config by app.config.collectAsStateWithLifecycle()
+    val weather by app.data.weather.collectAsStateWithLifecycle()
+    val monitor by app.data.monitor.collectAsStateWithLifecycle()
+    val display by app.display.state.collectAsStateWithLifecycle()
+    val acknowledged by app.acknowledged.collectAsStateWithLifecycle()
+    val now = rememberMinute()
+    val loaded = config ?: return Box(Modifier.fillMaxSize().background(Color.Black))
+
+    var place by rememberSaveable { mutableStateOf(Place.HOME) }
+    var editing by rememberSaveable { mutableStateOf("" to "") }
+    val data = BoardData(now, loaded.settings, weather, monitor)
+    // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
+    LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
+    BackHandler(place != Place.HOME) { place = Place.HOME }
+
+    when (place) {
+        Place.HOME -> Home(
+            board = loaded.board,
+            data = data,
+            panel = display.panel,
+            takeover = monitor.alerts.filter { it.severity >= loaded.settings.takeoverFrom && it.id !in acknowledged },
+            critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
+            onAcknowledge = { app.acknowledged.value += monitor.alerts.map { it.id } },
+            onEdit = { scene, screen ->
+                editing = scene to screen
+                place = Place.EDIT
+            },
+            onSettings = { place = Place.SETTINGS },
+        )
+        Place.EDIT -> EditorScreen(
+            board = loaded.board,
+            data = data,
+            sceneId = editing.first,
+            screenId = editing.second,
+            onChange = { board -> app.updateBoard { board } },
+            onClose = { place = Place.HOME },
+        )
+        Place.SETTINGS -> SettingsScreen(app, loaded, data, onClose = { place = Place.HOME })
+    }
+}

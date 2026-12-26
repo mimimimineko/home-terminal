@@ -1,0 +1,86 @@
+package io.github.mimimimineko.luma
+
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Defaults
+import io.github.mimimimineko.luma.model.Grid
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.ui.item.ItemKinds
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GridTest {
+    private fun item(id: String, x: Int, y: Int, w: Int, h: Int) = Item(id, "text", x, y, w, h)
+
+    private fun assertTidy(items: List<Item>, cols: Int = Grid.COLS, rows: Int = Grid.ROWS) {
+        items.forEachIndexed { i, a ->
+            assertTrue("$a がはみ出している", a.x >= 0 && a.y >= 0 && a.right <= cols && a.bottom <= rows)
+            items.drop(i + 1).forEach { assertTrue("$a と $it が重なっている", !a.overlaps(it)) }
+        }
+    }
+
+    @Test
+    fun movedItemStaysAndOthersStepAside() {
+        val items = listOf(item("a", 0, 0, 4, 2), item("b", 4, 0, 4, 2))
+        val result = Grid.put(items, items[0].copy(x = 4))!!
+        assertEquals(4, result[0].x)
+        assertEquals(listOf("a", "b"), result.map { it.id })
+        assertEquals("空いた隣へ、同じ大きさのまま移る", 4 to 2, result[1].w to result[1].h)
+        assertTidy(result)
+    }
+
+    @Test
+    fun draggingOutsideIsClamped() {
+        val moved = Grid.put(emptyList(), item("a", 11, -3, 4, 2))!!.single()
+        assertEquals(8 to 0, moved.x to moved.y)
+    }
+
+    @Test
+    fun displacedItemShrinksWhenItNoLongerFits() {
+        val items = listOf(item("a", 0, 0, 6, 8), item("b", 6, 0, 6, 8))
+        val result = Grid.put(items, items[0].copy(w = 8))!!
+        assertEquals(4, result[1].w)
+        assertTidy(result)
+    }
+
+    @Test
+    fun fullScreenRefusesInsteadOfOverlapping() {
+        val full = listOf(item("a", 0, 0, 12, 8))
+        assertNull(Grid.add(full, item("b", 0, 0, 3, 2)))
+        assertNull(Grid.put(listOf(item("a", 0, 0, 6, 8), item("b", 6, 0, 6, 8)), item("a", 0, 0, 12, 8)))
+    }
+
+    @Test
+    fun portraitKeepsEveryItemAndSplitsIntoPages() {
+        for (scene in Defaults.scenes) for (screen in scene.screens) {
+            val pages = Grid.reflow(screen.items)
+            pages.forEach { assertTidy(it, Grid.PORTRAIT_COLS, Grid.PORTRAIT_ROWS) }
+            assertEquals(screen.items.map { it.id }.toSet(), pages.flatten().map { it.id }.toSet())
+        }
+        assertTrue(Grid.reflow(List(20) { item("$it", 0, 0, 12, 4) }).size > 1)
+    }
+
+    @Test
+    fun builtInScreensAreTidyAndUseKnownItems() {
+        val all = Defaults.scenes.flatMap { it.screens }.map { it.items } + Defaults.templates.map { it.second }
+        for (items in all) {
+            assertTidy(items)
+            for (i in items) {
+                val kind = ItemKinds.of(i.kind)
+                assertNotNull(i.kind, kind)
+                assertTrue(i.toString(), i.view.isEmpty() || kind!!.views.any { it.id == i.view })
+            }
+        }
+    }
+
+    @Test
+    fun sceneChangesAtItsStartAndWrapsPastMidnight() {
+        val board = Board()
+        assertEquals("night", board.sceneAt(4 * 60 + 59).id)
+        assertEquals("morning", board.sceneAt(5 * 60).id)
+        assertEquals("day", board.sceneAt(12 * 60).id)
+        assertEquals("night", board.sceneAt(23 * 60).id)
+    }
+}

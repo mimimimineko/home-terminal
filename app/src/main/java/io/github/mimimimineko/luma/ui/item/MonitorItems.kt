@@ -1,0 +1,141 @@
+package io.github.mimimimineko.luma.ui.item
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import io.github.mimimimineko.luma.data.Feed
+import io.github.mimimimineko.luma.data.Series
+import io.github.mimimimineko.luma.model.Metric
+import java.time.Duration
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * 監視のようすを一言にする。
+ * 確かめられていないものを「正常」と言わないように、古い・取れていないを先に判断する。
+ */
+fun BoardData.monitorWords(): Pair<String, String> {
+    if (!monitor.configured) return "未設定" to "設定でつなげます"
+    val alerts = monitor.alerts
+    val reason = monitor.sources.entries.firstOrNull { it.value.error != null }?.let { "${it.key.label}: ${it.value.error}" }
+    val at = monitor.updatedAt?.let { "${clockTime(it)}更新" }.orEmpty()
+    return when {
+        monitor.updatedAt == null && reason == null -> "確認中" to ""
+        monitor.updatedAt == null || monitorStale -> "不明" to (reason ?: at)
+        alerts.isNotEmpty() -> "${alerts.size}件の異常" to alerts.first().title
+        else -> "正常" to listOfNotNull(monitor.watched?.let { "${it}項目" }, at).joinToString("、")
+    }
+}
+
+/** 登録した値が1つも無い、または選んだ値が消えたときは null。 */
+private fun ItemScope.metric(): Metric? = data.settings.metrics.let { all -> all.firstOrNull { it.id == item.options["metric"] } ?: all.firstOrNull() }
+
+fun formatValue(value: Double): String = when {
+    abs(value) >= 1e9 -> String.format(Locale.ROOT, "%.1fG", value / 1e9)
+    abs(value) >= 1e6 -> String.format(Locale.ROOT, "%.1fM", value / 1e6)
+    abs(value) >= 1e4 -> String.format(Locale.ROOT, "%.0fk", value / 1e3)
+    abs(value) >= 100 || value == value.toLong().toDouble() -> String.format(Locale.ROOT, "%.0f", value)
+    else -> String.format(Locale.ROOT, "%.1f", value)
+}
+
+private fun Series.text(): String {
+    val gap = if (unit.isEmpty() || unit == "%") "" else " "
+    return last?.let { formatValue(it) + gap + unit } ?: "データなし"
+}
+
+@Composable
+fun ItemScope.MonitorWords() {
+    val (state, detail) = data.monitorWords()
+    Titled("監視") {
+        Big(state, Modifier.weight(1f), numbers = false, max = cell * 0.7f)
+        if (detail.isNotEmpty()) Words(detail, small, tone.muted, bold = false)
+    }
+}
+
+@Composable
+fun ItemScope.AlertList() {
+    val alerts = data.monitor.alerts
+    val unsure = data.monitorStale
+    if (alerts.isEmpty()) {
+        val (state, detail) = data.monitorWords()
+        return Notice("アラート", if (state == "正常") "異常はありません" else listOf(state, detail).filter { it.isNotEmpty() }.joinToString("、"))
+    }
+    val rows = ((item.h - 0.45f) / 0.72f).toInt().coerceAtLeast(1)
+    Titled(if (unsure) "アラート（更新が止まっています）" else "アラート ${alerts.size}件") {
+        Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
+            for (a in alerts.take(rows)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(cell * 0.12f)) {
+                Box(Modifier.background(tone.ink).padding(horizontal = cell * 0.09f, vertical = cell * 0.02f)) {
+                    Words(a.severity.label, small, if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else look.ground)
+                }
+                Column(Modifier.weight(1f)) {
+                    Words(a.title, normal)
+                    if (item.h >= 4) Words(a.detail, small, tone.muted, bold = false)
+                }
+                Words(data.clockTime(a.since), small, tone.muted, bold = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemScope.WithSeries(content: @Composable ItemScope.(Series, String) -> Unit) {
+    val metric = metric() ?: return Notice("監視のグラフ", "設定で値を登録")
+    val feed = data.monitor.series[metric.id] ?: Feed()
+    val series = feed.value ?: return Notice(metric.label, feed.error ?: "取得中")
+    if (!feed.isStale(data.now.toInstant(), data.monitorLimit)) return content(series, metric.label)
+    val at = feed.updatedAt?.let(data::clockTime).orEmpty()
+    ItemScope(data, item, look, tone.copy(ink = tone.muted), cell).content(series, "${metric.label}（${at}の値）")
+}
+
+@Composable
+fun ItemScope.MetricLine() = WithSeries { series, label ->
+    Titled(label) {
+        Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.2f), Alignment.CenterVertically) {
+            Words(series.text(), cell * 0.62f, modifier = Modifier.weight(1f))
+            LineChart(series.points.map { it.value }, tone.ink, Modifier.weight(1.5f).fillMaxSize().padding(vertical = cell * 0.1f))
+        }
+    }
+}
+
+@Composable
+fun ItemScope.MetricNumber() = WithSeries { series, label ->
+    Titled(label) { Big(series.text(), Modifier.weight(1f), numbers = false, max = cell * 1.4f) }
+}
+
+/** 0 から 100 の割合として円で出す。% の値に向く。 */
+@Composable
+fun ItemScope.MetricRing() = WithSeries { series, label ->
+    Titled(label) {
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val line = size.minDimension * 0.11f
+                val d = size.minDimension - line
+                val corner = Offset(center.x - d / 2, center.y - d / 2)
+                val share = ((series.last ?: 0.0) / 100).coerceIn(0.0, 1.0).toFloat()
+                drawArc(tone.ink.copy(alpha = 0.2f), 0f, 360f, false, corner, Size(d, d), style = Stroke(line))
+                drawArc(tone.ink, -90f, 360f * share, false, corner, Size(d, d), style = Stroke(line))
+            }
+            Words(series.text(), cell * 0.4f, align = TextAlign.Center)
+        }
+    }
+}
+
+fun Duration.words(): String = when {
+    toMinutes() < 1 -> "たった今"
+    toMinutes() < 60 -> "${toMinutes()}分"
+    toHours() < 48 -> "${toHours()}時間"
+    else -> "${toDays()}日"
+}

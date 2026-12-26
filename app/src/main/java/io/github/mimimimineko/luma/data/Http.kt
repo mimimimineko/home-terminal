@@ -1,0 +1,101 @@
+package io.github.mimimimineko.luma.data
+
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** 画面にそのまま出せる日本語の理由を持つ失敗。 */
+class SourceException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+val LumaJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    coerceInputValues = true
+}
+
+class Http(
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        // 認証ヘッダーを別のサーバーへ渡さないよう、http と https をまたぐ転送はたどらない。
+        .followSslRedirects(false)
+        .build(),
+) {
+    suspend fun get(url: HttpUrl, token: String? = null): String =
+        send(Request.Builder().url(url).bearer(token).build())
+
+    suspend fun postJson(url: HttpUrl, body: String, token: String? = null): String =
+        send(Request.Builder().url(url).bearer(token).post(body.toRequestBody(JSON)).build())
+
+    private fun Request.Builder.bearer(token: String?) = apply {
+        if (!token.isNullOrBlank()) header("Authorization", "Bearer ${token.trim()}")
+    }
+
+    private suspend fun send(request: Request): String = runInterruptible(Dispatchers.IO) {
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw SourceException(
+                        when (response.code) {
+                            401, 403 -> "トークンが正しくないか、権限が足りません（${response.code}）"
+                            404 -> "URLが違うようです（404）"
+                            429 -> "アクセスが多すぎて断られました（429）"
+                            else -> "サーバーがエラーを返しました（${response.code}）"
+                        },
+                    )
+                }
+                response.body.string()
+            }
+        } catch (e: SourceException) {
+            throw e
+        } catch (e: IOException) {
+            throw SourceException(
+                when (e) {
+                    is UnknownHostException -> "サーバーが見つかりません"
+                    is SocketTimeoutException -> "サーバーの返事がありません"
+                    is ConnectException -> "サーバーにつながりません"
+                    is SSLException -> "証明書を確認できません"
+                    else -> "通信に失敗しました"
+                },
+                e,
+            )
+        }
+    }
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+    }
+}
+
+/** 応答の読み取り。形が違うときも理由を日本語で返す。 */
+inline fun <T> reading(block: () -> T): T = try {
+    block()
+} catch (e: SourceException) {
+    throw e
+} catch (e: SerializationException) {
+    throw SourceException("サーバーの返事を読み取れません。URLを確かめてください", e)
+} catch (e: IllegalArgumentException) {
+    throw SourceException("サーバーの返事を読み取れません。URLを確かめてください", e)
+} catch (e: NoSuchElementException) {
+    throw SourceException("サーバーの返事に必要な値がありません", e)
+}
+
+fun baseUrl(text: String): HttpUrl {
+    val trimmed = text.trim()
+    val withScheme = if ("://" in trimmed) trimmed else "http://$trimmed"
+    return withScheme.toHttpUrlOrNull()?.let { it.newBuilder().encodedPath(it.encodedPath.trimEnd('/').ifEmpty { "/" }).query(null).fragment(null).build() } ?: throw SourceException("URLの形が正しくありません")
+}
