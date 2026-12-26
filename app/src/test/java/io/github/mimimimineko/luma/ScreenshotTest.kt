@@ -1,0 +1,255 @@
+package io.github.mimimimineko.luma
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.mimimimineko.luma.data.Sky
+import io.github.mimimimineko.luma.data.TimeOfDay
+import io.github.mimimimineko.luma.display.Panel
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Defaults
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.ui.Home
+import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.ItemKinds
+import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.ScreenView
+import io.github.mimimimineko.luma.ui.moodOf
+import io.github.mimimimineko.luma.ui.motion.MotionHost
+import io.github.mimimimineko.luma.ui.motion.Motions
+import io.github.mimimimineko.luma.ui.theme.AppChrome
+import io.github.mimimimineko.luma.ui.theme.LumaTheme
+import io.github.mimimimineko.luma.ui.theme.Mood
+import io.github.mimimimineko.luma.ui.theme.NatureTheme
+import io.github.mimimimineko.luma.ui.theme.StandardTheme
+import io.github.mimimimineko.luma.ui.theme.Themes
+import java.time.Clock
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 主な画面を絵にして build/screens に残す。落ちずに描けることの確認も兼ねる。 */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, qualifiers = "w1280dp-h800dp-land-mdpi")
+class ScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun shoot(name: String, data: BoardData, content: @Composable () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalClock provides Clock.fixed(data.now.toInstant(), data.now.zone)) { AppChrome(content) }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    private fun home(name: String, data: BoardData, theme: String = "standard", panel: Panel = Panel.ON, day: String? = null, takeover: Boolean = false) {
+        val board = Board(theme).let { b -> if (day == null) b else b.updateScene("day") { s -> s.copy(screens = s.screens.filter { it.id == day }) } }
+        shoot(name, data) {
+            Home(board, data, panel, if (takeover) data.monitor.alerts else emptyList(), data.monitor.alerts, {}, { _, _ -> }, {})
+        }
+    }
+
+    private fun at(h: Int, m: Int, month: Int = 12, day: Int = 26) = LocalDateTime.of(2026, month, day, h, m)
+
+    @Test fun day() = home("day", Samples.data(), day = "day-2")
+    @Test fun daySecond() = home("day-2", Samples.data(alerts = true), day = "day-3")
+    @Test fun morning() = home("morning", Samples.data(at(7, 52), Sky.SUNNY))
+    @Test fun night() = home("night", Samples.data(at(22, 48), Sky.SUNNY))
+    @Test fun stale() = home("stale", Samples.data(staleMinutes = 80), day = "day-2")
+    @Test fun white() = home("white", Samples.data(), "white")
+    @Test fun black() = home("black", Samples.data(at(14, 32, day = 27)), "black")
+    @Test fun natureDay() = home("nature-day", Samples.data(sky = Sky.SUNNY), "nature")
+    @Test fun natureMorning() = home("nature-morning", Samples.data(at(6, 40, 4, 11), Sky.SUNNY), "nature")
+    @Test fun natureEvening() = home("nature-evening", Samples.data(at(17, 0, 10, 14), Sky.PARTLY), "nature")
+    @Test fun natureNight() = home("nature-night", Samples.data(at(22, 48, 7, 7), Sky.SUNNY), "nature")
+    @Test fun natureRain() = home("nature-rain", Samples.data(at(13, 0, 6, 15), Sky.RAIN), "nature", day = "day-3")
+    @Test fun natureDashboard() = home("nature-dashboard", Samples.data(sky = Sky.SNOW), "nature", day = "day-2")
+    @Test fun takeover() = home("takeover", Samples.data(alerts = true), takeover = true)
+    @Test fun nightAlert() = home("night-alert", Samples.data(at(2, 14), alerts = true), panel = Panel.NIGHT_ALERT)
+
+    @Test
+    fun editor() = Samples.data(sky = Sky.SUNNY).let { shoot("editor", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) } }
+
+    @Test
+    fun editorItem() = Samples.data(sky = Sky.SUNNY).let {
+        shoot("editor-item", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) }
+        compose.onNodeWithContentDescription("雨の予報").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/screens/editor-item.png")
+    }
+
+    /** すべての項目を透明にして、景色のいろいろな場所に置く。 */
+    private fun clear(name: String, at: LocalDateTime, sky: Sky, kinds: List<String>) {
+        val items = kinds.mapIndexed { i, kind -> Item("$i", kind, i % 3 * 4, i / 3 * 2, 4, 2, tone = Item.TONE_CLEAR) }
+        val data = Samples.data(at, sky, alerts = true)
+        val screen = Screen("clear", items)
+        for (item in items) for (theme in Themes.all) {
+            val mood = moodOf(screen, 0, data)
+            val area = Rect(item.x / 12f, item.y / 8f, item.right / 12f, item.bottom / 8f)
+            assertEquals("${theme.label}の${item.kind}", Color.Transparent, theme.tone(theme.look(mood), mood, item, area).fill)
+        }
+        shoot(name, data) { ScreenView(items, NatureTheme, moodOf(screen, 0, data), data) }
+    }
+
+    private val some = ItemKinds.all.map { it.id }
+
+    @Test fun clearDay() = clear("clear-day", at(14, 32), Sky.SUNNY, some.take(12))
+    @Test fun clearDayRest() = clear("clear-day-rest", at(11, 0, 5, 3), Sky.CLOUDY, some.reversed().take(12))
+    @Test fun clearNight() = clear("clear-night", at(22, 48), Sky.SUNNY, some.take(12))
+    @Test fun clearEvening() = clear("clear-evening", at(17, 0, 10, 14), Sky.PARTLY, some.reversed().take(12))
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun phone() = home("phone", Samples.data())
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun phoneNature() = home("phone-nature", Samples.data(sky = Sky.SUNNY), "nature")
+
+    /** 続けて出る項目が流れていく途中を、順に撮る。 */
+    private fun flow(name: String, theme: LumaTheme, sky: Sky) {
+        val data = Samples.data(sky = sky)
+        val screens = Defaults.scenes.first { it.id == "day" }.screens
+        var target by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalClock provides Clock.fixed(data.now.toInstant(), data.now.zone)) {
+                MotionHost(target, "flow", Modifier.fillMaxSize()) { i -> ScreenView(screens[i].items, theme, moodOf(screens[i], i, data), data) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { target = 1 }
+        for (shot in 1..4) {
+            repeat(if (shot == 1) 18 else 12) {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.onRoot().captureRoboImage("build/screens/flow-$name-$shot.png")
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onRoot().captureRoboImage("build/screens/flow-$name-end.png")
+    }
+
+    @Test fun flowNature() = flow("nature", NatureTheme, Sky.SUNNY)
+    @Test fun flowStandard() = flow("standard", StandardTheme, Sky.CLOUDY)
+
+    /** 枠の中身だけが、時間で入れ替わる。 */
+    @Test
+    fun framesTurnInPlace() {
+        val data = Samples.data(sky = Sky.SUNNY)
+        val screen = Screen("t", Defaults.templates.first { it.first == "枠の中が入れ替わる" }.second.map { it.copy(turnMotion = "slide") })
+        var now by mutableStateOf(data.now.toInstant())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalClock provides Clock.fixed(now, data.now.zone)) {
+                ScreenView(screen.items, NatureTheme, moodOf(screen, 0, data), data)
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        val first = now.epochSecond / 30 % 4
+        compose.onRoot().captureRoboImage("build/screens/turn-1.png")
+        now = now.plusSeconds(30)
+        repeat(28) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().captureRoboImage("build/screens/turn-2.png")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onRoot().captureRoboImage("build/screens/turn-3.png")
+        // 見本の時刻では、雨の棒グラフか太陽の位置から次へ移る。文字で確かめられるものだけを見る。
+        val texts = listOf("湿度 58%、風 3m", "28日 月", "15時ごろから雨", "日の出 6:48")
+        val next = ((first + 1) % 4).toInt()
+        compose.onNodeWithText(texts[next]).assertExists()
+        compose.onNodeWithText(texts[first.toInt()]).assertDoesNotExist()
+    }
+
+    @Test
+    fun editorFrame() = Samples.data(sky = Sky.SUNNY).let {
+        val board = Board("nature").updateScreen("day", "day-2") { s -> s.copy(items = Defaults.templates.first { t -> t.first == "枠の中が入れ替わる" }.second) }
+        shoot("editor-frame", it) { EditorScreen(board, it, "day", "day-2", {}, {}) }
+        compose.onNodeWithContentDescription("いまの天気、ほか3つ").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("2 週間天気").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onRoot().captureRoboImage("build/screens/editor-frame.png")
+    }
+
+    /** 切り替えの動きを、ちょうど途中で止めて並べる。 */
+    @Test
+    fun motions() {
+        var target by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Column {
+                Motions.all.chunked(4).forEach { row ->
+                    Row {
+                        for (m in row) MotionHost(target, m.id, Modifier.size(320.dp, 200.dp).padding(4.dp).clipToBounds()) {
+                            Box(Modifier.fillMaxSize().background(if (it == 0) Color(0xFF1A659C) else Color(0xFFF6B548))) { Text(m.label, fontSize = 40.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { target = 1 }
+        repeat(30) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().captureRoboImage("build/screens/motions.png")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onRoot().captureRoboImage("build/screens/motions-end.png")
+    }
+
+    /** 12か所の風景を、季節と時間帯を変えながら一覧にする。 */
+    @Test
+    fun landscapes() {
+        compose.setContent {
+            Column {
+                repeat(4) { row ->
+                    Row {
+                        repeat(4) { col ->
+                            val i = row * 4 + col
+                            val now = LocalDateTime.of(2026, 1 + i * 3 % 12, 10, 12, 0).atZone(Samples.tokyo)
+                            val mood = Mood(now, TimeOfDay.entries[(i + row) % 4], listOf(Sky.SUNNY, Sky.SUNNY, Sky.CLOUDY, Sky.RAIN, Sky.SNOW)[i % 5], 0, i)
+                            Box(Modifier.size(320.dp, 200.dp).padding(2.dp)) { NatureTheme.Backdrop(NatureTheme.look(mood), mood) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screens/landscapes.png")
+    }
+}

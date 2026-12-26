@@ -1,0 +1,112 @@
+package io.github.mimimimineko.luma.ui.item
+
+import androidx.compose.runtime.Composable
+import io.github.mimimimineko.luma.data.RainWords
+import io.github.mimimimineko.luma.model.Item
+
+class ItemView(val id: String, val label: String, val content: @Composable ItemScope.() -> Unit)
+
+/** 項目ごとに変えられる設定。設定画面の入力欄になる。 */
+sealed interface ItemOption {
+    val key: String
+    val label: String
+
+    data class Text(override val key: String, override val label: String, val hint: String = "") : ItemOption
+
+    /** 設定で登録した監視の値から選ぶ。 */
+    data class MetricChoice(override val key: String, override val label: String) : ItemOption
+}
+
+/** 画面に置ける項目の種類。増やすときは1つ作って [ItemKinds.all] に並べる。 */
+class ItemKind(
+    val id: String,
+    val label: String,
+    val category: String,
+    val w: Int,
+    val h: Int,
+    val views: List<ItemView>,
+    val options: List<ItemOption> = emptyList(),
+    /** 「変化があるときだけ」を選んだとき、いま出すべきか。null ならその条件を選べない。 */
+    val notable: ((BoardData) -> Boolean)? = null,
+) {
+    fun view(id: String): ItemView = views.firstOrNull { it.id == id } ?: views.first()
+}
+
+object ItemKinds {
+    val all: List<ItemKind> = listOf(
+        ItemKind(
+            "clock", "時計", "時間", 6, 4,
+            listOf(
+                ItemView("digits", "数字") { ClockDigits() },
+                ItemView("seconds", "秒まで") { ClockSeconds() },
+                ItemView("hands", "針") { ClockHands() },
+            ),
+        ),
+        ItemKind(
+            "date", "日付", "時間", 4, 2,
+            listOf(ItemView("full", "月日と曜日") { DateFull() }, ItemView("weekday", "曜日だけ") { DateWeekday() }),
+        ),
+        ItemKind(
+            "world", "世界時計", "時間", 3, 2,
+            listOf(ItemView("one", "時刻") { WorldClock() }),
+            options = listOf(ItemOption.Text("zone", "都市（タイムゾーン）", "Europe/London")),
+        ),
+        ItemKind(
+            "countdown", "カウントダウン", "時間", 3, 2,
+            listOf(ItemView("days", "日数") { Countdown() }),
+            options = listOf(ItemOption.Text("name", "名前", "旅行"), ItemOption.Text("date", "日付", "2027-05-01")),
+        ),
+        ItemKind(
+            "weather", "いまの天気", "天気", 4, 2,
+            listOf(
+                ItemView("now", "気温と天気") { WeatherNow() },
+                ItemView("detail", "くわしく") { WeatherDetail() },
+                ItemView("tomorrow", "明日") { WeatherTomorrow() },
+            ),
+        ),
+        ItemKind(
+            "hourly", "時間ごとの天気", "天気", 6, 2,
+            listOf(ItemView("table", "一覧") { HourlyTable() }, ItemView("graph", "気温のグラフ") { HourlyGraph() }),
+        ),
+        ItemKind("weekly", "週間天気", "天気", 5, 4, listOf(ItemView("list", "縦に並べる") { Weekly() }, ItemView("strip", "横に並べる") { WeeklyStrip() })),
+        ItemKind(
+            "rain", "雨の予報", "天気", 5, 2,
+            listOf(ItemView("bars", "棒") { RainBars() }, ItemView("words", "ことば") { RainText() }),
+            notable = { d -> !d.weatherStale && d.weather.value?.let { RainWords.expected(it, d.now.toLocalDateTime()) } == true },
+        ),
+        ItemKind(
+            "sun", "日の出と日の入り", "天気", 4, 2,
+            listOf(ItemView("arc", "太陽の位置") { SunArc() }, ItemView("list", "時刻") { SunList() }),
+        ),
+        ItemKind(
+            "monitor", "監視の状態", "監視", 3, 2,
+            listOf(ItemView("words", "ことば") { MonitorWords() }),
+            notable = { d -> d.monitor.configured && (d.monitor.alerts.isNotEmpty() || d.monitorStale) },
+        ),
+        ItemKind(
+            "alerts", "アラート一覧", "監視", 5, 3,
+            listOf(ItemView("list", "一覧") { AlertList() }),
+            notable = { d -> d.monitor.alerts.isNotEmpty() },
+        ),
+        ItemKind(
+            "metric", "監視のグラフ", "監視", 4, 2,
+            listOf(
+                ItemView("line", "折れ線") { MetricLine() },
+                ItemView("number", "数値") { MetricNumber() },
+                ItemView("ring", "円") { MetricRing() },
+            ),
+            options = listOf(ItemOption.MetricChoice("metric", "表示する値")),
+        ),
+        ItemKind(
+            "text", "好きな文字", "文字", 4, 2,
+            listOf(ItemView("text", "文字") { FreeText() }),
+            options = listOf(ItemOption.Text("text", "文字", "おかえり")),
+        ),
+    )
+
+    val categories: List<String> = all.map { it.category }.distinct()
+
+    fun of(id: String): ItemKind? = all.firstOrNull { it.id == id }
+
+    fun create(kind: ItemKind, id: String) = Item(id, kind.id, 0, 0, kind.w, kind.h, kind.views.first().id)
+}

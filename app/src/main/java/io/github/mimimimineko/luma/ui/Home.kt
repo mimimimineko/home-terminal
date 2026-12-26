@@ -1,0 +1,153 @@
+package io.github.mimimimineko.luma.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.mimimimineko.luma.data.Alert
+import io.github.mimimimineko.luma.display.Panel
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Grid
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Scene
+import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.motion.MotionHost
+import io.github.mimimimineko.luma.ui.theme.Themes
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
+
+/** 分が変わるたびに進む現在時刻。 */
+@Composable
+fun rememberMinute(): ZonedDateTime {
+    val clock = LocalClock.current
+    fun read() = clock.instant().atZone(ZoneId.systemDefault()).truncatedTo(ChronoUnit.MINUTES)
+    val now by produceState(read(), clock) {
+        while (true) {
+            value = read()
+            // 時計合わせや時差の変更にも早めに追いつけるよう、長くても10秒で見直す。
+            delay(minOf(60_000L - clock.millis() % 60_000L, 10_000L))
+        }
+    }
+    return now
+}
+
+/** 切り替えの1コマ。縦長では1つの画面が何ページかに分かれる。 */
+private data class Page(val scene: Scene, val screen: Screen, val screenIndex: Int, val part: Int, val items: List<Item>) {
+    val key get() = PageKey(scene.id, screen.id, part)
+}
+
+private data class PageKey(val scene: String, val screen: String, val part: Int)
+
+private fun pagesOf(scene: Scene, portrait: Boolean, data: BoardData): List<Page> = scene.screens.flatMapIndexed { index, screen ->
+    if (!portrait) return@flatMapIndexed listOf(Page(scene, screen, index, 0, screen.items))
+    val parts = Grid.reflow(screen.items.filter { it.shown(data) }).ifEmpty { listOf(emptyList()) }
+    parts.mapIndexed { part, items -> Page(scene, screen, index, part, items) }
+}
+
+@Composable
+fun Home(
+    board: Board,
+    data: BoardData,
+    panel: Panel,
+    /** 画面いっぱいに出すアラート。 */
+    takeover: List<Alert>,
+    critical: List<Alert>,
+    onAcknowledge: () -> Unit,
+    onEdit: (sceneId: String, screenId: String) -> Unit,
+    onSettings: () -> Unit,
+) {
+    when (panel) {
+        Panel.BLACK, Panel.OFF -> Box(Modifier.fillMaxSize().background(Color.Black))
+        Panel.NIGHT_ALERT -> NightAlert(critical, data)
+        Panel.ON -> if (takeover.isNotEmpty()) Takeover(takeover, data, onAcknowledge) else Rotation(board, data, onEdit, onSettings)
+    }
+}
+
+@Composable
+private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val portrait = maxHeight > maxWidth
+    val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
+    val pages = pagesOf(scene, portrait, data)
+    var index by remember(scene.id) { mutableIntStateOf(0) }
+    val page = pages[index.mod(pages.size)]
+    var controls by remember { mutableStateOf(false) }
+
+    LaunchedEffect(page.key, page.screen.staySeconds, controls, pages.size) {
+        if (controls) {
+            delay(CONTROLS_MILLIS)
+            controls = false
+        } else if (page.screen.staySeconds > 0 && pages.size > 1) {
+            delay(page.screen.staySeconds * 1000L)
+            index++
+        }
+    }
+
+    val latest by rememberUpdatedState(pages)
+    val shift = if (data.settings.shiftPixels) pixelShift(data.now) else 0.dp to 0.dp
+    val theme = Themes.of(board.theme)
+
+    MotionHost(
+        page.key, page.screen.motion,
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { controls = !controls } }
+            .pointerInput(Unit) {
+                var moved = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { moved = 0f },
+                    onDragEnd = { if (moved < -SWIPE_DP.dp.toPx()) index++ else if (moved > SWIPE_DP.dp.toPx()) index-- },
+                ) { _, dx -> moved += dx }
+            },
+    ) { key ->
+        // 切り替えの途中は、時間帯が変わって一覧から消えたページも描くことがある。
+        val current = latest.firstOrNull { it.key == key }
+        val shown = remember(key) { mutableStateOf(current) }.also { if (current != null) it.value = current }.value
+        if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift)
+    }
+
+    if (controls) Row(
+        Modifier.align(Alignment.BottomCenter).padding(24.dp).background(Color(0xF2FFFFFF), RoundedCornerShape(16.dp)).padding(12.dp),
+        Arrangement.spacedBy(10.dp),
+    ) {
+        if (pages.size > 1) OutlinedButton({ index++ }) { Text("次の画面") }
+        Button({ onEdit(page.scene.id, page.screen.id) }) { Text("配置を変える") }
+        Button(onSettings) { Text("設定") }
+    }
+}
+
+/** 焼き付きを防ぐため、1分ごとに数dpずつ円を描くように位置をずらす。 */
+internal fun pixelShift(now: ZonedDateTime): Pair<Dp, Dp> {
+    val angle = (now.hour * 60 + now.minute) % 24 * Math.PI / 12
+    return (kotlin.math.cos(angle) * SHIFT_DP).dp to (kotlin.math.sin(angle) * SHIFT_DP).dp
+}
+
+private const val SHIFT_DP = 5.0
+private const val SWIPE_DP = 60
+private const val CONTROLS_MILLIS = 6_000L

@@ -1,0 +1,128 @@
+package io.github.mimimimineko.luma.ui.item
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
+import io.github.mimimimineko.luma.data.DataRepository
+import io.github.mimimimineko.luma.data.Feed
+import io.github.mimimimineko.luma.data.MonitorState
+import io.github.mimimimineko.luma.data.SunTimes
+import io.github.mimimimineko.luma.data.Weather
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Settings
+import io.github.mimimimineko.luma.ui.theme.Look
+import io.github.mimimimineko.luma.ui.theme.Tone
+import java.time.Clock
+import java.time.Instant
+import java.time.ZonedDateTime
+
+/** 項目が読める情報のすべて。now は分単位で進む。 */
+data class BoardData(
+    val now: ZonedDateTime,
+    val settings: Settings,
+    val weather: Feed<Weather> = Feed(),
+    val monitor: MonitorState = MonitorState(),
+) {
+    val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)
+    val weatherStale get() = weather.isStale(now.toInstant(), DataRepository.WEATHER_STALE)
+    val monitorLimit get() = DataRepository.monitorStale(settings.pollSeconds)
+    val monitorStale: Boolean get() = Feed(Unit, monitor.updatedAt).isStale(now.toInstant(), monitorLimit)
+
+    fun clockTime(at: Instant): String = at.atZone(now.zone).let { "%d:%02d".format(it.hour, it.minute) }
+}
+
+/** 秒の表示や時計合わせに使う。テストでは止めた時計を渡す。 */
+val LocalClock = compositionLocalOf<Clock> { Clock.systemDefaultZone() }
+
+/** 1つの項目を描くときの材料。cell はマス1つの高さ。 */
+class ItemScope(val data: BoardData, val item: Item, val look: Look, val tone: Tone, val cell: Dp) {
+    /** 遠くから読める最小の文字の大きさ。 */
+    val small: Dp get() = cell * 0.27f
+    val normal: Dp get() = cell * 0.34f
+    val roomy: Boolean get() = item.h >= 2
+}
+
+@Composable
+fun Dp.text(): TextUnit = with(LocalDensity.current) { this@text.toSp() }
+
+/** 決まった大きさの文字。入りきらなければ縮める。 */
+@Composable
+fun ItemScope.Words(
+    text: String,
+    size: Dp = normal,
+    color: Color = tone.ink,
+    bold: Boolean = true,
+    align: TextAlign = TextAlign.Start,
+    modifier: Modifier = Modifier,
+) {
+    val max = size.text()
+    BasicText(
+        text, modifier,
+        style = style(color, bold, align, numbers = false, lineHeight = 1.2f),
+        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = max * 0.5f, maxFontSize = max, stepSize = max * 0.05f),
+    )
+}
+
+/** 与えられた場所いっぱいまで大きくする文字。 */
+@Composable
+fun ItemScope.Big(
+    text: String,
+    modifier: Modifier = Modifier,
+    numbers: Boolean = true,
+    color: Color = tone.ink,
+    max: Dp = cell * 6,
+    align: TextAlign = TextAlign.Start,
+) {
+    val top = max.text()
+    BasicText(
+        text, modifier.fillMaxWidth(),
+        style = style(color, bold = true, align, numbers, lineHeight = if (numbers) 0.9f else 1.15f),
+        maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = top * 0.03f, maxFontSize = top, stepSize = top * 0.006f),
+    )
+}
+
+private fun ItemScope.style(color: Color, bold: Boolean, align: TextAlign, numbers: Boolean, lineHeight: Float) = TextStyle(
+    color = color,
+    fontFamily = if (numbers) look.numbers else look.words,
+    fontWeight = if (bold) (if (numbers) FontWeight.SemiBold else FontWeight.Bold) else FontWeight.Medium,
+    textAlign = align,
+    lineHeight = lineHeight.em,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    fontFeatureSettings = "tnum",
+)
+
+/** 名前を上に、中身を残り全部に置く。1行しかない項目では名前を省く。 */
+@Composable
+fun ItemScope.Titled(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        if (roomy) Words(title, small, tone.muted, bold = false)
+        content()
+    }
+}
+
+/** 値の代わりに出す短い知らせ。未設定や取得待ちのときに使う。 */
+@Composable
+fun ItemScope.Notice(title: String, message: String) = Titled(title) {
+    Big(message, Modifier.weight(1f).align(Alignment.Start), numbers = false, max = normal)
+}
