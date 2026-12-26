@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Scene
@@ -23,7 +24,16 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
         private set
     var screenId by mutableStateOf(screenId)
         private set
-    var selectedId by mutableStateOf<String?>(null)
+    private var selection by mutableStateOf<String?>(null)
+    var selectedId: String?
+        get() = selection
+        set(value) {
+            if (value != selection) selectedFace = 0
+            selection = value
+        }
+
+    /** 選んだ枠の中で、いま編集しているもの。 */
+    var selectedFace by mutableStateOf(0)
     var message by mutableStateOf("")
         private set
 
@@ -63,6 +73,7 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
 
     private fun show(next: Board) {
         board = next
+        if (selectedFace !in (selected?.faces?.indices ?: 0..0)) selectedFace = 0
         message = ""
         onChange(next)
     }
@@ -79,6 +90,25 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
     fun changeSelected(change: (Item) -> Item) {
         val id = selectedId ?: return
         changeScreen { s -> s.copy(items = s.items.map { if (it.id == id) change(it) else it }) }
+    }
+
+    fun changeFace(change: (Face) -> Face) = changeSelected { item ->
+        item.withFaces(item.faces.mapIndexed { i, face -> if (i == selectedFace) change(face) else face })
+    }
+
+    /** 選んだ枠に、順に見せる項目を足す。 */
+    fun addFace(kind: ItemKind) {
+        val item = selected ?: return
+        changeSelected { it.withFaces(it.faces + Face(kind.id, kind.views.first().id)) }
+        selectedFace = item.faces.size
+    }
+
+    fun removeFace() {
+        val faces = selected?.faces ?: return
+        if (faces.size <= 1) return
+        val gone = selectedFace
+        changeSelected { it.withFaces(faces.filterIndexed { i, _ -> i != gone }) }
+        selectedFace = 0
     }
 
     private fun arrange(items: List<Item>?) {

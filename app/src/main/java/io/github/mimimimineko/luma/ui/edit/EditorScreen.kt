@@ -72,6 +72,7 @@ import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -87,6 +88,22 @@ fun EditorScreen(board: Board, data: BoardData, sceneId: String, screenId: Strin
             val side = rememberScrollState()
             LaunchedEffect(state.selectedId, state.screenId) { side.scrollTo(0) }
             val scope = rememberCoroutineScope()
+            // 枠の中身が入れ替わる動きの試し見。次の項目へ移り、少しして戻る。
+            var peek by remember { mutableStateOf<Int?>(null) }
+            var peeking by remember { mutableStateOf<Job?>(null) }
+            LaunchedEffect(state.selectedId, state.selectedFace) {
+                peeking?.cancel()
+                peek = null
+            }
+            val tryTurn: () -> Unit = {
+                val count = state.selected?.faces?.size ?: 1
+                peeking?.cancel()
+                peeking = scope.launch {
+                    peek = ((peek ?: state.selectedFace) + 1) % count
+                    delay(TURN_PREVIEW_MILLIS)
+                    peek = null
+                }
+            }
             val toPalette: () -> Unit = {
                 state.selectedId = null
                 scope.launch { side.animateScrollTo(0) }
@@ -94,16 +111,16 @@ fun EditorScreen(board: Board, data: BoardData, sceneId: String, screenId: Strin
             if (wide) Row(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                     Header(state, toPalette, onClose)
-                    Preview(state, data)
+                    Preview(state, data, peek)
                     Screens(state)
                 }
-                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(side), Arrangement.spacedBy(14.dp)) { Inspector(state, data) }
+                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(side), Arrangement.spacedBy(14.dp)) { Inspector(state, data, tryTurn) }
             } else Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(12.dp)) {
                 Header(state, toPalette, onClose)
-                Preview(state, data)
+                Preview(state, data, peek)
                 Column(Modifier.weight(1f).verticalScroll(side), Arrangement.spacedBy(14.dp)) {
                     Screens(state)
-                    Inspector(state, data)
+                    Inspector(state, data, tryTurn)
                 }
             }
         }
@@ -176,7 +193,7 @@ private fun Palette(state: EditorState) = Column(verticalArrangement = Arrangeme
 
 /** 実際の表示そのままの上で、つかんで動かし、角を引いて大きさを変える。 */
 @Composable
-private fun Preview(state: EditorState, data: BoardData) {
+private fun Preview(state: EditorState, data: BoardData, peek: Int?) {
     val screen = state.screen
     val theme = Themes.of(state.board.theme)
     var draft by remember(screen.id) { mutableStateOf<Item?>(null) }
@@ -186,7 +203,7 @@ private fun Preview(state: EditorState, data: BoardData) {
         val index = state.scene.screens.indexOfFirst { it.id == screen.id }
         // 条件つきの項目も、編集中は常に見えるようにする。
         val visible = screen.items.map { it.copy(showWhen = ShowWhen.ALWAYS) }
-        ScreenView(visible, theme, moodOf(screen, index, data), data, edge = 0.dp)
+        ScreenView(visible, theme, moodOf(screen, index, data), data, edge = 0.dp, faceOf = { if (it.id == state.selectedId) peek ?: state.selectedFace else null })
 
         if (draft != null) Canvas(Modifier.fillMaxSize()) {
             for (i in 1 until Grid.COLS) drawLine(accent.copy(alpha = 0.4f), Offset(size.width * i / Grid.COLS, 0f), Offset(size.width * i / Grid.COLS, size.height))
@@ -195,7 +212,7 @@ private fun Preview(state: EditorState, data: BoardData) {
 
         for (item in screen.items) {
             val isSelected = item.id == state.selectedId
-            val name = ItemKinds.of(item.kind)?.label ?: item.kind
+            val name = (ItemKinds.of(item.kind)?.label ?: item.kind) + if (item.more.isEmpty()) "" else "、ほか${item.more.size}つ"
             val current by rememberUpdatedState(item)
             Box(
                 Modifier.offset(cellW * item.x, cellH * item.y).size(cellW * item.w, cellH * item.h)
@@ -292,35 +309,68 @@ private suspend fun PointerInputScope.gridDrag(
 }
 
 @Composable
-private fun Inspector(state: EditorState, data: BoardData) {
+private fun Inspector(state: EditorState, data: BoardData, onTry: () -> Unit) {
     val item = state.selected
     if (item == null) {
         Palette(state)
         ScreenInspector(state)
-    } else ItemInspector(state, item, data)
+    } else ItemInspector(state, item, data, onTry)
+}
+
+/** 1つの枠で順に見せる項目。 */
+@Composable
+private fun FaceGroup(state: EditorState, item: Item, onTry: () -> Unit) {
+    var adding by remember(item.id) { mutableStateOf(false) }
+    Group("この枠で順に見せる項目") {
+        if (item.more.isNotEmpty()) item.faces.forEachIndexed { i, face ->
+            Chip("${i + 1} ${ItemKinds.of(face.kind)?.label ?: face.kind}", i == state.selectedFace) { state.selectedFace = i }
+        }
+        OutlinedButton({ adding = !adding }) { Text(if (adding) "足すのをやめる" else "＋ 順に見せる") }
+        if (item.more.isNotEmpty()) OutlinedButton(state::removeFace) { Text("この項目を枠から外す") }
+    }
+    if (adding) Group("足す項目を選ぶ") {
+        for (kind in ItemKinds.all) OutlinedButton({
+            state.addFace(kind)
+            adding = false
+        }) { Text(kind.label) }
+    }
+    if (item.more.isEmpty()) return
+    Group("入れ替わる間隔") {
+        for ((seconds, label) in turns) Chip(label, seconds == item.turnSeconds) { state.changeSelected { it.copy(turnSeconds = seconds) } }
+    }
+    Group("入れ替わる動き") {
+        fun choose(id: String) {
+            state.changeSelected { it.copy(turnMotion = id) }
+            onTry()
+        }
+        Chip("おまかせ", item.turnMotion == Screen.MOTION_AUTO) { choose(Screen.MOTION_AUTO) }
+        for (m in Motions.forTile) Chip(m.label, m.id == item.turnMotion) { choose(m.id) }
+    }
 }
 
 @Composable
-private fun ItemInspector(state: EditorState, item: Item, data: BoardData) {
-    val kind = ItemKinds.of(item.kind) ?: return
+private fun ItemInspector(state: EditorState, item: Item, data: BoardData, onTry: () -> Unit) {
+    val face = item.faces[state.selectedFace.coerceIn(item.faces.indices)]
+    val kind = ItemKinds.of(face.kind) ?: return
     Text(kind.label, style = MaterialTheme.typography.headlineSmall)
+    FaceGroup(state, item, onTry)
     if (kind.views.size > 1) Group("見せ方") {
-        for (view in kind.views) Chip(view.label, view.id == kind.view(item.view).id) { state.changeSelected { it.copy(view = view.id) } }
+        for (view in kind.views) Chip(view.label, view.id == kind.view(face.view).id) { state.changeFace { it.copy(view = view.id) } }
     }
     for (option in kind.options) when (option) {
         is ItemOption.Text -> {
             // 1文字ごとに保存すると「元に戻す」が細かくなりすぎるので、確定で保存する。
-            var text by remember(item.id, option.key) { mutableStateOf(item.options[option.key].orEmpty()) }
+            var text by remember(item.id, state.selectedFace, option.key) { mutableStateOf(face.options[option.key].orEmpty()) }
             Column {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(option.label) }, placeholder = { Text(option.hint) }, singleLine = true)
-                OutlinedButton({ state.changeSelected { it.copy(options = it.options + (option.key to text)) } }, enabled = text != item.options[option.key].orEmpty()) { Text("反映") }
+                OutlinedButton({ state.changeFace { it.copy(options = it.options + (option.key to text)) } }, enabled = text != face.options[option.key].orEmpty()) { Text("反映") }
             }
         }
         is ItemOption.MetricChoice -> Group(option.label) {
             val metrics = data.settings.metrics
             if (metrics.isEmpty()) Text("設定の「グラフにする値」で登録すると選べます", style = MaterialTheme.typography.bodyMedium)
-            val chosen = item.options[option.key] ?: metrics.firstOrNull()?.id
-            for (m in metrics) Chip(m.label, m.id == chosen) { state.changeSelected { it.copy(options = it.options + (option.key to m.id)) } }
+            val chosen = face.options[option.key] ?: metrics.firstOrNull()?.id
+            for (m in metrics) Chip(m.label, m.id == chosen) { state.changeFace { it.copy(options = it.options + (option.key to m.id)) } }
         }
     }
     val look = Themes.of(state.board.theme).look(moodOf(state.screen, 0, data))
@@ -333,12 +383,12 @@ private fun ItemInspector(state: EditorState, item: Item, data: BoardData) {
         OutlinedButton({ state.put(item.copy(h = item.h - 1)) }, enabled = item.h > Grid.MIN_H) { Text("低く") }
         OutlinedButton({ state.put(item.copy(h = item.h + 1)) }, enabled = item.h < Grid.ROWS) { Text("高く") }
     }
-    if (kind.notable != null) Group("出す条件") {
+    if (item.faces.any { ItemKinds.of(it.kind)?.notable != null }) Group("出す条件") {
         for (c in ShowWhen.entries) Chip(c.label, c == item.showWhen) { state.changeSelected { it.copy(showWhen = c) } }
     }
     Group("この項目") {
         OutlinedButton(state::duplicate) { Text("複製") }
-        OutlinedButton(state::remove) { Text("外す") }
+        OutlinedButton(state::remove) { Text(if (item.more.isEmpty()) "外す" else "枠ごと外す") }
     }
     OutlinedButton({ state.selectedId = null }) { Text("項目を足す、画面全体の設定") }
 }
@@ -400,4 +450,6 @@ private fun Swatch(name: String, color: Color, isSelected: Boolean, onClick: () 
 private fun Modifier.slash(color: Color) = drawBehind { drawLine(color, Offset(0f, size.height), Offset(size.width, 0f), 2.dp.toPx()) }
 
 private val toneNames = listOf("標準", "濃い色", "青", "緑", "橙", "透明")
+private val turns = listOf(10 to "10秒", 30 to "30秒", 60 to "1分", 300 to "5分")
+private const val TURN_PREVIEW_MILLIS = 2_000L
 private val stays = listOf(30 to "30秒", 60 to "1分", 300 to "5分", 0 to "切り替えない")

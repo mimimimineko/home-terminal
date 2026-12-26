@@ -16,7 +16,18 @@ data class Item(
     val showWhen: ShowWhen = ShowWhen.ALWAYS,
     /** 種類ごとの設定。例: 好きな文字の text、監視のグラフの metric。 */
     val options: Map<String, String> = emptyMap(),
+    /** 同じ枠の中で、[kind] のあとに順に見せる項目。空なら入れ替わらない。 */
+    val more: List<Face> = emptyList(),
+    val turnSeconds: Int = 30,
+    val turnMotion: String = Screen.MOTION_AUTO,
 ) {
+    /** この枠で順に見せるもの。1つ目は枠そのものの項目。 */
+    val faces get() = listOf(Face(kind, view, options)) + more
+
+    fun withFaces(faces: List<Face>) = showing(faces.first()).copy(more = faces.drop(1))
+
+    fun showing(face: Face) = copy(kind = face.kind, view = face.view, options = face.options)
+
     val right get() = x + w
     val bottom get() = y + h
     fun overlaps(o: Item) = x < o.right && o.x < right && y < o.bottom && o.y < bottom
@@ -26,6 +37,10 @@ data class Item(
         const val TONE_CLEAR = 5
     }
 }
+
+/** 枠の中に見せる1つの項目。 */
+@Serializable
+data class Face(val kind: String, val view: String = "", val options: Map<String, String> = emptyMap())
 
 @Serializable
 enum class ShowWhen(val label: String) {

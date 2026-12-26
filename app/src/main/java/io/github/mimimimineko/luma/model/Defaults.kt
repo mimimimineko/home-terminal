@@ -84,6 +84,13 @@ object Defaults {
 
     val templates: List<Pair<String, List<Item>>> = listOf(
         "背景を見せる" to scenic,
+        "枠の中が入れ替わる" to listOf(
+            item("clock", 0, 0, 7, 4, tone = CLEAR),
+            item("date", 0, 4, 7, 1, tone = CLEAR),
+            item("weather", 7, 0, 5, 5, "detail").copy(more = listOf(Face("weekly", "list"), Face("rain", "bars"), Face("sun", "arc"))),
+            item("monitor", 0, 5, 5, 3).copy(more = listOf(Face("alerts"), Face("metric"))),
+            item("hourly", 5, 5, 7, 3, "table").copy(more = listOf(Face("hourly", "graph"), Face("weekly", "strip")), turnSeconds = 60),
+        ),
         "時計を大きく" to listOf(
             item("clock", 0, 0, 12, 5, tone = CLEAR),
             item("date", 0, 5, 5, 3, tone = CLEAR),
@@ -134,7 +141,7 @@ object Defaults {
         append(scene.id).append(scene.startMinute)
         for (s in scene.screens) {
             append('|').append(listOf(s.id, s.ground, s.staySeconds, s.motion))
-            for (i in s.items) append(listOf(i.kind, i.x, i.y, i.w, i.h, i.view, i.tone, i.showWhen.name, i.options.toSortedMap()))
+            for (i in s.items) append(listOf(i.kind, i.x, i.y, i.w, i.h, i.view, i.tone, i.showWhen.name, i.options.toSortedMap()) + i.more)
         }
     }.hashCode()
 

@@ -73,6 +73,7 @@ class GridTest {
                 val kind = ItemKinds.of(i.kind)
                 assertNotNull(i.kind, kind)
                 assertTrue(i.toString(), i.view.isEmpty() || kind!!.views.any { it.id == i.view })
+                for (f in i.faces) assertTrue(f.toString(), ItemKinds.of(f.kind)!!.views.let { v -> f.view.isEmpty() || v.any { it.id == f.view } })
             }
         }
     }

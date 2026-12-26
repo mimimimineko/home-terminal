@@ -2,10 +2,12 @@ package io.github.mimimimineko.luma
 
 import io.github.mimimimineko.luma.data.ConfigSerializer
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.ui.edit.EditorState
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.motion.Motions
+import io.github.mimimimineko.luma.ui.motion.Passage
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -65,6 +67,32 @@ class EditorTest {
         state.openScene("night")
         state.rehearse()
         assertEquals("1枚だけなら前の時間帯から", "day-3" to "night-1", state.rehearsal!!.let { it.from.id to it.to.id })
+    }
+
+    @Test
+    fun aFrameCanTurnThroughSeveralItems() {
+        val item = state.screen.items.first { it.kind == "weekly" }
+        state.selectedId = item.id
+        state.addFace(ItemKinds.of("sun")!!)
+        state.addFace(ItemKinds.of("text")!!)
+        state.changeFace { it.copy(options = mapOf("text" to "おかえり")) }
+        assertEquals(listOf("weekly", "sun", "text"), state.selected!!.faces.map { it.kind })
+        assertEquals("おかえり", state.selected!!.more.last().options["text"])
+        assertEquals("枠の場所はそのまま", item.copy(more = emptyList()), state.selected!!.copy(more = emptyList(), view = item.view))
+        state.selectedFace = 0
+        state.removeFace()
+        assertEquals("1つ目を外すと次が繰り上がる", "sun", state.selected!!.kind)
+        state.removeFace()
+        state.removeFace()
+        assertEquals("最後の1つは残る", listOf("text"), state.selected!!.faces.map { it.kind })
+    }
+
+    @Test
+    fun sharedItemsArePairedOnce() {
+        fun item(id: String, kind: String, options: Map<String, String> = emptyMap()) = Item(id, kind, 0, 0, 2, 2, options = options)
+        val from = listOf(item("a", "clock"), item("b", "world", mapOf("zone" to "Asia/Seoul")), item("c", "clock"), item("d", "text"))
+        val to = listOf(item("x", "world", mapOf("zone" to "Europe/Paris")), item("y", "clock"), item("z", "sun"))
+        assertEquals("都市の違う世界時計は別のもの", mapOf("a" to "y"), Passage.pair(from, to))
     }
 
     @Test

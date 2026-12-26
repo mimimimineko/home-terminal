@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,12 +39,15 @@ class ScreenMotion(
     val millis: Int = 900,
     /** 前の画面を上に重ねるなら true。 */
     val leavingOnTop: Boolean = false,
+    /** 画面ごとではなく、項目ごとに動かすなら true。項目の動きは [Passage] で決まる。 */
+    val byItem: Boolean = false,
     val enter: Modifier.(p: () -> Float) -> Modifier = { this },
     val leave: Modifier.(p: () -> Float) -> Modifier = { this },
 )
 
 object Motions {
     val all: List<ScreenMotion> = listOf(
+        ScreenMotion("flow", "流れて並び替わる", millis = 1300, byItem = true),
         ScreenMotion("fade", "とけこむ", enter = { p -> layer { alpha = p() } }),
         ScreenMotion(
             "slide", "横に流れる",
@@ -76,9 +80,12 @@ object Motions {
         ),
     )
 
+    /** 1つの枠の中身を入れ替えるときに使える動き。 */
+    val forTile = all.filter { !it.byItem }
+
     /** 「おまかせ」は、直前と同じ動きを続けて選ばない。 */
-    fun pick(id: String, previous: ScreenMotion?): ScreenMotion =
-        all.firstOrNull { it.id == id } ?: all.filter { it != previous }.random()
+    fun pick(id: String, previous: ScreenMotion?, from: List<ScreenMotion> = all): ScreenMotion =
+        from.firstOrNull { it.id == id } ?: from.filter { it != previous }.random()
 
     private fun Modifier.layer(block: GraphicsLayerScope.() -> Unit) = graphicsLayer(block)
 
@@ -112,7 +119,13 @@ object Motions {
 
 /** [target] が変わったら [Screen.motion] で選ばれた動きで切り替える。 */
 @Composable
-fun <T : Any> MotionHost(target: T, motionId: String, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+fun <T : Any> MotionHost(
+    target: T,
+    motionId: String,
+    modifier: Modifier = Modifier,
+    motions: List<ScreenMotion> = Motions.all,
+    content: @Composable (T) -> Unit,
+) {
     var shown by remember { mutableStateOf(target) }
     var leaving by remember { mutableStateOf<T?>(null) }
     var motion by remember { mutableStateOf<ScreenMotion?>(null) }
@@ -120,7 +133,7 @@ fun <T : Any> MotionHost(target: T, motionId: String, modifier: Modifier = Modif
 
     LaunchedEffect(target) {
         if (target == shown) return@LaunchedEffect
-        val next = Motions.pick(motionId, motion)
+        val next = Motions.pick(motionId, motion, motions)
         progress.snapTo(0f)
         motion = next
         leaving = shown
@@ -133,11 +146,16 @@ fun <T : Any> MotionHost(target: T, motionId: String, modifier: Modifier = Modif
     Box(modifier) {
         val current = motion
         val old = leaving
+        val passage = remember(old, shown) { Passage { progress.value } }.takeIf { old != null && current?.byItem == true }
         if (old != null && current != null) key(old) {
-            Box(Modifier.fillMaxSize().zIndex(if (current.leavingOnTop) 1f else 0f).run { current.leave(this) { progress.value } }) { content(old) }
+            Box(Modifier.fillMaxSize().zIndex(if (current.leavingOnTop) 1f else 0f).run { current.leave(this) { progress.value } }) {
+                CompositionLocalProvider(LocalSide provides passage?.let { Side(it, entering = false) }) { content(old) }
+            }
         }
         key(shown) {
-            Box(Modifier.fillMaxSize().run { if (old != null && current != null) current.enter(this) { progress.value } else this }) { content(shown) }
+            Box(Modifier.fillMaxSize().run { if (old != null && current != null) current.enter(this) { progress.value } else this }) {
+                CompositionLocalProvider(LocalSide provides passage?.let { Side(it, entering = true) }) { content(shown) }
+            }
         }
     }
 }

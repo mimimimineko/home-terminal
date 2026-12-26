@@ -9,19 +9,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.timeOfDay
+import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
@@ -29,6 +41,12 @@ import io.github.mimimimineko.luma.model.ShowWhen
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.ItemScope
+import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.motion.LocalSide
+import io.github.mimimimineko.luma.ui.motion.MotionHost
+import io.github.mimimimineko.luma.ui.motion.Motions
+import io.github.mimimimineko.luma.ui.motion.Placed
+import io.github.mimimimineko.luma.ui.motion.Side
 import io.github.mimimimineko.luma.ui.theme.Look
 import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Mood
@@ -36,6 +54,7 @@ import io.github.mimimimineko.luma.ui.theme.Tone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 fun moodOf(screen: Screen, index: Int, data: BoardData, portrait: Boolean = false): Mood {
     val clock = screen.items.firstOrNull { it.kind == "clock" }
@@ -51,8 +70,31 @@ fun moodOf(screen: Screen, index: Int, data: BoardData, portrait: Boolean = fals
     )
 }
 
-fun Item.shown(data: BoardData): Boolean =
-    showWhen == ShowWhen.ALWAYS || ItemKinds.of(kind)?.notable?.invoke(data) != false
+/** 「変化があるときだけ」の枠では、いま出すべきものだけが残る。 */
+private fun Item.facesNow(data: BoardData): List<Face> =
+    if (showWhen == ShowWhen.ALWAYS) faces else faces.filter { ItemKinds.of(it.kind)?.notable?.invoke(data) != false }
+
+fun Item.shown(data: BoardData): Boolean = facesNow(data).isNotEmpty()
+
+/** 秒ごとに進む時刻。入れ替わる枠がなければ動かさない。 */
+@Composable
+private fun rememberSeconds(needed: Boolean): State<Long> {
+    val clock = LocalClock.current
+    return produceState(clock.instant().epochSecond, clock, needed) {
+        while (needed) {
+            value = clock.instant().epochSecond
+            delay(1000L - clock.millis() % 1000)
+        }
+    }
+}
+
+/** 枠の中に、いま見せるもの。 */
+@Composable
+private fun faceNow(item: Item, data: BoardData, seconds: State<Long>, pinned: Int?): Face {
+    val faces = item.facesNow(data)
+    val turn by remember(faces.size, item.turnSeconds) { derivedStateOf { (seconds.value / item.turnSeconds.coerceAtLeast(1)).mod(faces.size) } }
+    return pinned?.let { item.faces.getOrNull(it) } ?: faces[turn.coerceIn(faces.indices)]
+}
 
 /** 1つの画面。横長では 12x8、縦長では並べ直した 6x12 のマスに置く。 */
 @Composable
@@ -65,21 +107,32 @@ fun ScreenView(
     portrait: Boolean = false,
     shift: Pair<Dp, Dp> = 0.dp to 0.dp,
     edge: Dp = 12.dp,
+    /** 入れ替わる枠で、時間によらず見せておくもの。配置画面で編集中のものを止めておくために使う。 */
+    faceOf: (Item) -> Int? = { null },
 ) {
     val look = theme.look(mood)
-    Box(modifier.fillMaxSize().background(look.ground)) {
-        theme.Backdrop(look, mood)
+    val side = LocalSide.current
+    val seconds = rememberSeconds(items.any { it.more.isNotEmpty() })
+    Box(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (side?.entering == true) side.progress else 1f }.background(look.ground)) {
+            theme.Backdrop(look, mood)
+        }
         BoxWithConstraints(Modifier.offset(shift.first, shift.second).fillMaxSize().padding(edge)) {
             val cols = if (portrait) Grid.PORTRAIT_COLS else Grid.COLS
             val rows = if (portrait) Grid.PORTRAIT_ROWS else Grid.ROWS
             val cellW = maxWidth / cols
             val cellH = maxHeight / rows
+            val placed = mutableListOf<Placed>()
             for (item in items) if (item.shown(data)) {
+                val now = item.showing(faceNow(item, data, seconds, faceOf(item)))
+                val area = Rect(item.x / cols.toFloat(), item.y / rows.toFloat(), item.right / cols.toFloat(), item.bottom / rows.toFloat())
+                val tone = theme.tone(look, mood, item, area)
+                placed += Placed(now, area, tone.fill)
                 Box(Modifier.offset(cellW * item.x, cellH * item.y).size(cellW * item.w, cellH * item.h)) {
-                    val area = Rect(item.x / cols.toFloat(), item.y / rows.toFloat(), item.right / cols.toFloat(), item.bottom / rows.toFloat())
-                    Tile(item, look, theme.tone(look, mood, item, area), data, minOf(cellH, cellW * 1.15f))
+                    Tile(now, look, tone, data, minOf(cellH, cellW * 1.15f), area, side)
                 }
             }
+            if (side != null) SideEffect { side.place(placed) }
         }
     }
 }
@@ -106,16 +159,55 @@ private fun Modifier.halo(color: Color, width: Dp): Modifier = drawWithCache {
 private const val HALO_STEPS = 12
 
 @Composable
-private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp) {
-    val kind = ItemKinds.of(item.kind) ?: return
+private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp, area: Rect, side: Side?) {
     val filled = tone.fill != Color.Transparent
+    val shape = RoundedCornerShape(cell * look.corner)
+    val gap = cell * 0.05f
     Box(
-        Modifier.fillMaxSize().padding(cell * 0.05f)
-            .clip(RoundedCornerShape(cell * look.corner))
-            .background(tone.fill)
+        Modifier.fillMaxSize()
+            .then(if (side == null) Modifier else Modifier.flowing(side, side.partner(item), area, tone.fill, gap, cell * look.corner))
+            .padding(gap).clip(shape)
+            .background(if (side == null) tone.fill else Color.Transparent)
             .then(tone.halo?.let { Modifier.halo(it, cell * 0.035f) } ?: Modifier)
             .padding(horizontal = cell * (if (filled) 0.22f else 0.12f), vertical = cell * (if (filled && item.h > 1) 0.14f else 0.04f)),
     ) {
-        kind.view(item.view).content(ItemScope(data, item, look, tone, cell))
+        val face = Face(item.kind, item.view, item.options)
+        if (item.more.isEmpty()) FaceContent(face, ItemScope(data, item, look, tone, cell))
+        else MotionHost(face, item.turnMotion, Modifier.fillMaxSize(), Motions.forTile) { shown ->
+            FaceContent(shown, ItemScope(data, item.showing(shown), look, tone, cell))
+        }
+    }
+}
+
+@Composable
+private fun FaceContent(face: Face, scope: ItemScope) {
+    val kind = ItemKinds.of(face.kind) ?: return
+    kind.view(face.view).content(scope)
+}
+
+/**
+ * 切り替えの途中の場所と大きさで描く。地は場所いっぱいに伸ばし、中身は文字がゆがまないよう縦横同じ割合で大きさを変える。
+ * 項目を測り直さずに済むので、文字の多い画面でもなめらかに動く。
+ */
+private fun Modifier.flowing(side: Side, partner: Placed?, own: Rect, fill: Color, gap: Dp, corner: Dp): Modifier {
+    fun Size.now(): Rect {
+        val r = side.area(own, partner)
+        val unitW = width / own.width
+        val unitH = height / own.height
+        return Rect(Offset((r.left - own.left) * unitW, (r.top - own.top) * unitH), Size(r.width * unitW, r.height * unitH))
+    }
+    return drawBehind {
+        val r = size.now().deflate(gap.toPx())
+        drawRoundRect(side.fill(fill, partner), r.topLeft, r.size, CornerRadius(corner.toPx()), alpha = side.alpha(partner != null))
+    }.graphicsLayer {
+        val r = size.now()
+        val alone = if (partner == null) 0.9f + 0.1f * side.alpha(false) else 1f
+        val k = minOf(r.width / size.width, r.height / size.height) * alone
+        transformOrigin = TransformOrigin(0f, 0f)
+        scaleX = k
+        scaleY = k
+        translationX = r.left + if (partner == null) (r.width - size.width * k) / 2 else 0f
+        translationY = r.top + (r.height - size.height * k) / 2
+        alpha = side.alpha(partner != null)
     }
 }
