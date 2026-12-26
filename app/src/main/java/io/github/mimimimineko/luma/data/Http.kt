@@ -68,13 +68,13 @@ class Http(
         } catch (e: SourceException) {
             throw e
         } catch (e: IOException) {
-            val rejected = trust?.rejected?.takeIf { e is SSLException }
+            val rejected = trust?.rejected?.takeIf { e.refusedByTls() }
             throw SourceException(
-                when (e) {
+                if (rejected != null) "サーバーの証明書を確認できません" else when (e) {
                     is UnknownHostException -> "サーバーが見つかりません"
                     is SocketTimeoutException -> "サーバーの返事がありません"
                     is ConnectException -> "サーバーにつながりません"
-                    is SSLException -> if (rejected != null) "サーバーの証明書を確認できません" else "暗号化した接続を始められません"
+                    is SSLException -> "暗号化した接続を始められません"
                     else -> "通信に失敗しました"
                 },
                 e,
@@ -82,6 +82,9 @@ class Http(
             )
         }
     }
+
+    /** 複数のアドレスを試したときは、別のアドレスの失敗が前に出て、証明書の失敗は suppressed に入ることがある。 */
+    private fun IOException.refusedByTls() = this is SSLException || suppressed.any { it is SSLException }
 
     private companion object {
         val JSON = "application/json".toMediaType()

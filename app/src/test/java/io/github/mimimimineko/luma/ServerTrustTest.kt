@@ -10,6 +10,7 @@ import io.github.mimimimineko.luma.data.SourceException
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Source
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -20,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -66,6 +68,16 @@ class ServerTrustTest {
         assertEquals(print(own), e.certificate?.fingerprint)
         assertTrue("nas.local" in e.certificate!!.name)
         assertNull("トークンはまだ送らない", server.takeRequest(200, TimeUnit.MILLISECONDS)?.headers?.get("Authorization"))
+    }
+
+    /** IPv6 と IPv4 の両方を持つ名前では、片方につながらない失敗と証明書の失敗が混ざる。 */
+    @Test
+    fun certificateIsShownEvenWhenAnotherAddressIsUnreachable() = runBlocking {
+        for (order in listOf(listOf("127.0.0.9", "127.0.0.1"), listOf("127.0.0.1", "127.0.0.9"))) {
+            val client = OkHttpClient.Builder().dns { order.map(InetAddress::getByName) }.build()
+            val e = failure(Http(client).trusting(""))
+            assertEquals("$order: ${e.message}、${e.cause}", print(own), e.certificate?.fingerprint)
+        }
     }
 
     @Test
