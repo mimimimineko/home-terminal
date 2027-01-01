@@ -12,6 +12,7 @@ import io.github.mimimimineko.luma.data.LineFinder
 import io.github.mimimimineko.luma.data.OpenMeteo
 import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
+import io.github.mimimimineko.luma.data.SignImages
 import io.github.mimimimineko.luma.data.configStore
 import io.github.mimimimineko.luma.display.DisplayController
 import io.github.mimimimineko.luma.display.Panel
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,6 +53,7 @@ open class LumaApp : Application() {
     val secrets by lazy { createSecrets() }
     val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo, trainLines = config.filterNotNull().map { it.trainLines }) }
     val lines by lazy { LineFinder(data.odpt, secrets) }
+    val signs by lazy { SignImages(this) }
     val link by lazy {
         LinkController(this, scope, settings, secrets, change = { f -> updateSettings { it.copy(phone = f(it.phone)) } }, onRing = ::comeForward)
     }
@@ -82,6 +85,10 @@ open class LumaApp : Application() {
                 override fun onAvailable(network: Network) = data.refreshNow()
             },
         )
+        scope.launch {
+            // 外した路線の画像を片づける。設定を読み終えるまでは、どれが要らないか分からない。
+            signs.keepOnly(config.filterNotNull().first().trainLines.map { it.image }.toSet())
+        }
         scope.launch {
             var known = emptySet<String>()
             data.monitor.collect { state ->

@@ -20,6 +20,7 @@
 - 監視は、Zabbix と Grafana のどちらを優先するかを選べます
 - 電車の運行状況と、その情報が作られた時刻。都営の路線は何も用意しなくても使え、JR東日本や私鉄などはトークンを入れると選べます
 - 電車の枠ごとに、出す路線、見せ方(一覧、ページを送る、1路線ずつ)、路線カラー(左の帯、記号の札、路線名の文字、行の背景)を選べます。よく使う路線は設定のリストにまとめ、リストにない路線も枠に足せます
+- 路線記号の札は会社ごとに形を描き分けます。形は会社ごとに選べ、端末の画像を札にすることもできます(画像は端末の中だけで使います)
 - スマホの目覚まし [WakeClock](https://github.com/mimimimineko/WakeClock) との連携。鳴る前に画面が朝焼けになり、スマホといっしょに鳴って、Luma の画面でも止められます
 - 部屋の明るさに合わせた輝度調整と、暗くなったときの消灯
 - 12x8 マスの自由な配置。何枚でも画面を作って順番を並び替えられ、9種類の動きで自動的に切り替わります。「流れて並び替わる」では、続けて出る項目が大きさを変えながら次の配置へ動きます
@@ -83,6 +84,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 | 朝の景色と音 | `ui/morning/Scenes.kt` と `link/RingPlayer.kt`。名前は WakeClock とそろえる |
 | 電車の会社 | `data/Trains.kt` の `TrainOperator` |
 | 路線の記号と色の初期値 | `data/LineMarks.kt` |
+| 路線記号の札の形 | `data/LineShape.kt` と `ui/item/LineBadge.kt` |
 | 項目ごとの選択肢 | `ui/item/ItemKinds.kt` の `ItemOption` |
 | 設定のページ | `ui/settings/SettingsScreen.kt` の `SettingsPage` |
 | テーマ | `LumaTheme` を実装して `Themes.all` |

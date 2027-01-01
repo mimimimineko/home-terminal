@@ -1,5 +1,10 @@
 package io.github.mimimimineko.luma.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,13 +43,19 @@ import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.LumaApp
 import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.TrainDesk
+import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.SignLook
 import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.data.argb
 import io.github.mimimimineko.luma.data.parseColor
 import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.LineBadge
+import io.github.mimimimineko.luma.ui.item.hasBadge
 import io.github.mimimimineko.luma.ui.item.TrainWords
 import io.github.mimimimineko.luma.ui.item.trainWords
+import java.io.IOException
 import kotlinx.coroutines.launch
 
 /** 運行状況を出す路線のリストと、公共交通オープンデータセンターのトークン。 */
@@ -63,7 +74,7 @@ fun TrainSection(app: LumaApp, data: BoardData) {
             key(t.line.id) {
                 if (i > 0) HorizontalDivider()
                 ListedLine(
-                    t, first = i == 0, last = i == words.lastIndex,
+                    app, t, data.settings.signShapes[t.line.operator], first = i == 0, last = i == words.lastIndex,
                     onMove = { by -> change { all -> all.moved(t.line.id, by) } },
                     onRemove = { change { all -> all.filter { it.id != t.line.id } } },
                     onEdit = { new -> change { all -> all.map { if (it.id == new.id) new else it } } },
@@ -76,6 +87,14 @@ fun TrainSection(app: LumaApp, data: BoardData) {
             LineChooser(app.lines, chosen, saves) { line -> change { all -> if (all.any { it.id == line.id }) all.filter { it.id != line.id } else all + line } }
             OutlinedButton({ adding = false }) { Text("路線を選び終わる") }
         } else Button({ adding = true }) { Text("＋ 路線を足す") }
+    }
+
+    if (chosen.isNotEmpty()) Card("路線記号の札の形") {
+        Note("枠の「路線の目印」で「路線記号」か「バーと記号」を選ぶと、画面に札が出ます。「おまかせ」は会社ごとの形です。")
+        for (id in chosen.map { it.operator }.distinct()) Choice(
+            TrainOperator.of(id)?.label ?: id,
+            listOf<Pair<LineShape?, String>>(null to "おまかせ（${SignLook.of(id).shape.label}）") + LineShape.entries.map { it to it.label }, data.settings.signShapes[id],
+        ) { v -> app.updateSettings { it.copy(signShapes = if (v == null) it.signShapes - id else it.signShapes + (id to v)) } }
     }
 
     Card("都営のデータ") {
@@ -92,7 +111,7 @@ fun TrainSection(app: LumaApp, data: BoardData) {
             "この運行状況は、公共交通オープンデータセンターが提供するデータを使っています。各事業者のデータをもとにしていますが、正確さや完全さは保証されません。" +
                 "表示の内容について、交通事業者へ直接問い合わせないでください。問い合わせ先は「このアプリについて」にあります。\n" +
                 "都営の運行状況: 東京都交通局のデータを、クリエイティブ・コモンズ・ライセンス 表示4.0国際（https://creativecommons.org/licenses/by/4.0/deed.ja）のもとで、見出しを付けて表示しています。\n" +
-                "路線カラーと路線記号は、路線を見分けるために色と文字だけで表しています。鉄道会社の公式の図柄ではありません。",
+                "路線カラーと路線記号の札は、路線を見分けるために色、文字、簡単な形で描いたものです。鉄道会社の公式の図柄ではありません。",
         )
     }
 }
@@ -104,13 +123,15 @@ internal fun List<TrainLine>.moved(id: String, by: Int): List<TrainLine> {
 }
 
 @Composable
-private fun ListedLine(t: TrainWords, first: Boolean, last: Boolean, onMove: (Int) -> Unit, onRemove: () -> Unit, onEdit: (TrainLine) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ListedLine(
+    app: LumaApp, t: TrainWords, shape: LineShape?, first: Boolean, last: Boolean, onMove: (Int) -> Unit, onRemove: () -> Unit, onEdit: (TrainLine) -> Unit,
+) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val line = t.line
     var editing by remember { mutableStateOf(false) }
     val moves: @Composable () -> Unit = {
         TextButton({ onMove(-1) }, Modifier.semantics { contentDescription = "${line.name}を上へ" }, enabled = !first) { Text("上へ") }
         TextButton({ onMove(1) }, Modifier.semantics { contentDescription = "${line.name}を下へ" }, enabled = !last) { Text("下へ") }
-        TextButton({ editing = !editing }, Modifier.semantics { contentDescription = "${line.name}の色と記号を変える" }) { Text("色") }
+        TextButton({ editing = !editing }, Modifier.semantics { contentDescription = "${line.name}の札と色を変える" }) { Text("札と色") }
         TextButton(onRemove, Modifier.semantics { contentDescription = "${line.name}をリストから外す" }) { Text("外す") }
     }
     // スマホの幅では、名前が読めるように、操作を下の段に分ける。
@@ -119,8 +140,9 @@ private fun ListedLine(t: TrainWords, first: Boolean, last: Boolean, onMove: (In
         Column {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 ColorBar(line, Modifier.size(8.dp, 40.dp))
+                if (line.hasBadge) LineBadge(line, shape, 36.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(listOf(line.sign, line.name).filter { it.isNotEmpty() }.joinToString(" "), style = MaterialTheme.typography.titleMedium)
+                    Text(line.name, style = MaterialTheme.typography.titleMedium)
                     Note(t.headline + if (t.detail.isEmpty() || !t.trouble && t.headline == "平常運転") "" else "　${t.detail}")
                 }
                 if (wide) moves()
@@ -135,11 +157,44 @@ private fun ListedLine(t: TrainWords, first: Boolean, last: Boolean, onMove: (In
             OutlinedTextField(code, { code = it.take(3) }, Modifier.weight(1f), label = { Text("路線記号（3文字まで）") }, singleLine = true)
             OutlinedButton({ onEdit(line.copy(code = code.trim())) }, enabled = code.trim() != line.sign) { Text("反映") }
             OutlinedButton({
-                onEdit(line.copy(code = "", color = ""))
+                onEdit(line.copy(code = "", color = "", image = ""))
                 editing = false
             }) { Text("初めに戻す") }
         }
+        PictureRow(app, line, onEdit)
     }
+}
+
+/** 端末の画像を札にする。権利のある図柄はアプリに入れず、使うかどうかは本人が決める。 */
+@Composable
+private fun PictureRow(app: LumaApp, line: TrainLine, onEdit: (TrainLine) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            message = try {
+                onEdit(line.copy(image = app.signs.add(uri)))
+                ""
+            } catch (e: IOException) {
+                "取り込めません: ${e.message}"
+            } catch (e: SecurityException) {
+                Log.w("Luma", "画像を読む許可がありません", e)
+                "この画像は読めません"
+            }
+        }
+    }
+    Buttons {
+        OutlinedButton({
+            try {
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } catch (e: ActivityNotFoundException) {
+                Log.w("Luma", "画像を選ぶアプリがありません", e)
+                message = "この端末には画像を選ぶアプリがありません"
+            }
+        }) { Text(if (line.image.isEmpty()) "端末の画像を札にする" else "画像を選び直す") }
+        if (line.image.isNotEmpty()) OutlinedButton({ onEdit(line.copy(image = "")) }) { Text("画像をやめる") }
+    }
+    Note(message.ifEmpty { "選んだ画像はこの端末の中だけで使います。" }, error = message.isNotEmpty())
 }
 
 @Composable

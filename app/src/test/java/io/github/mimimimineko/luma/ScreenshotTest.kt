@@ -1,5 +1,7 @@
 package io.github.mimimimineko.luma
 
+import io.github.mimimimineko.luma.ui.item.LineBadge
+import io.github.mimimimineko.luma.data.LineShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -405,6 +407,22 @@ class ScreenshotTest {
     @Test fun lineStylesStandard() = lineStyles("lines-standard", StandardTheme, 0)
     @Test fun lineStylesNature() = lineStyles("lines-nature", NatureTheme, 5)
     @Test fun lineStylesBlack() = lineStyles("lines-black", Themes.of("black"), 0)
+
+    /** 会社ごとの札の形。 */
+    @Test
+    fun lineBadges() {
+        val lines = listOf(
+            "JR-East.Keiyo", "JR-East.Yamanote", "JR-East.ChuoSobuLocal", "TokyoMetro.Ginza", "Toei.Oedo", "Keikyu.Main", "Tokyu.Toyoko", "Tokyu.Setagaya", "Keio.Keio", "Seibu.Ikebukuro",
+        ).map { TrainLine("odpt.Railway:$it", it.substringAfter('.'), it.substringBefore('.')) }
+        compose.setContent {
+            Column {
+                for (ground in listOf(Color.White, Color.Black)) Column(Modifier.background(ground)) {
+                    for (shape in listOf(null) + LineShape.entries) Row { for (l in lines) LineBadge(l, shape, 72.dp, Modifier.padding(8.dp)) }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screens/line-badges.png")
+    }
 
     /** スマホから届く景色を、ぜんぶ描けるか。 */
     @Test

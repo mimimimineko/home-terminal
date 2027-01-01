@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.model
 
+import io.github.mimimimineko.luma.data.LineShape
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOptions
 import kotlinx.serialization.Serializable
@@ -37,6 +38,8 @@ data class Settings(
     val artwork: ArtworkPace = ArtworkPace.DAILY,
     /** 運行状況を出す路線のリスト。枠ごとに、この中から選んだり、ここにない路線を足したりできる。 */
     val trains: List<TrainLine> = TrainLine.OPEN,
+    /** 会社ごとに選んだ、路線記号の札の形。選んでいない会社は [io.github.mimimimineko.luma.data.SignLook] に任せる。 */
+    val signShapes: Map<String, LineShape> = emptyMap(),
     val phone: PhoneSettings = PhoneSettings(),
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {

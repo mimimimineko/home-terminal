@@ -1,5 +1,7 @@
 package io.github.mimimimineko.luma
 
+import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.SignLook
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.OdptTrains
@@ -184,5 +186,13 @@ class TrainsTest {
         for (ground in listOf(Color.White, Color.Black, Color(0xFF1A659C), Color(0xFFF6B548))) for (hex in listOf("#FFD700", "#9ACD32", "#0070B9", "#808080", "#CF3366")) {
             assertTrue("$hex", contrast(readable(Color(parseColor(hex)!!), ground), ground) >= 3.2f)
         }
+    }
+
+    @Test
+    fun badgesFollowTheCompanyUnlessChosen() {
+        assertEquals(LineShape.FRAME, SignLook.of("JR-East").shape)
+        assertEquals("東京メトロは、決まりがあるので似せない", LineShape.PLATE, SignLook.of("TokyoMetro").shape)
+        assertEquals(LineShape.RING, SignLook.of("TokyoMetro", LineShape.RING).shape)
+        assertEquals("知らない会社でも出せる", LineShape.PLATE, SignLook.of("Unknown").shape)
     }
 }
