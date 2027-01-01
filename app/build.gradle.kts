@@ -16,8 +16,8 @@ android {
         minSdk = 26
         // 37 を対象にすると、家の中の Grafana / Zabbix へつなぐのに別の実行時許可が必要になる。
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.10.0"
     }
 
     signingConfigs {

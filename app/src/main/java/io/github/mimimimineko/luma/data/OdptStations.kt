@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.data
 
+import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
@@ -19,19 +20,32 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
     suspend fun stations(line: TrainLine, token: String?): List<StationName> =
         railway(deskOf(line), line.id, token)?.names().orEmpty().distinctBy { it.id }
 
-    suspend fun tables(pick: StationPick, token: String?): StationTables {
+    /** [other] は、乗り入れ先の会社の窓口で使うトークン。入れていない窓口には聞きに行かず、[FarStations] の控えを使う。 */
+    suspend fun tables(pick: StationPick, token: String?, other: (TrainDesk) -> String? = { null }): StationTables {
         val desk = deskOf(pick.line)
         val railway = railway(desk, pick.line.id, token)
         val raw = ask(desk, "odpt:StationTimetable", token, RawTable.serializer(), "odpt:station" to pick.id)
         if (raw.isEmpty()) throw SourceException("${pick.name}駅の時刻表は提供されていません")
         val types = ask(desk, "odpt:TrainType", token, Named.serializer(), "odpt:operator" to "odpt.Operator:${pick.line.operator}").associate { it.id to it.title }
         val ends = raw.flatMap { it.departures }.flatMap { it.to.orEmpty() }.distinct()
-        val names = (ends + pick.id).chunked(AT_ONCE).flatMap { some ->
-            ask(desk, "odpt:Station", token, Named.serializer(), "owl:sameAs" to some.joinToString(","))
-        }.associate { it.id to StationName(it.id, it.title?.replace(TERMINAL, "") ?: romanized(it.id), it.code.orEmpty()) }
+        // 乗り入れ先の駅は、その駅の会社の窓口にある。都営の窓口には、京急や京成の駅の名前が入っていない。
+        val names = (ends + pick.id).groupBy { TrainOperator.of(it.substringAfter(':').substringBefore('.'))?.desk ?: desk }.flatMap { (place, ids) ->
+            val key = if (place == desk) token else other(place)
+            if (place != desk && place.secret != null && key.isNullOrBlank()) return@flatMap emptyList()
+            try {
+                stations(place, ids, key)
+            } catch (e: IOException) {
+                // 乗り入れ先の名前が届かないだけで、時刻表を出せなくしない。
+                if (place == desk) throw e else emptyList()
+            }
+        }.associateBy { it.id }
         val days = if (raw.none { it.calendar.orEmpty().startsWith(SPECIFIC) }) emptyMap() else
             ask(desk, "odpt:Calendar", token, Named.serializer()).associate { it.id to it.days.orEmpty().mapNotNull(::date).toSet() }
-        fun name(id: String) = names[id] ?: StationName(id, FAR[id.substringAfter(':')] ?: romanized(id))
+        fun name(id: String): StationName {
+            val far = FarStations.of(id)
+            val own = names[id] ?: return StationName(id, far?.name ?: romanized(id), far?.code.orEmpty())
+            return if (own.code.isEmpty() && far != null) own.copy(code = far.code) else own
+        }
         return StationTables(
             names[pick.id] ?: StationName(pick.id, pick.name),
             pick.line.copy(code = railway?.code ?: pick.line.code, color = railway?.color?.takeIf { parseColor(it) != null } ?: pick.line.color),
@@ -51,6 +65,10 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
             },
         )
     }
+
+    private suspend fun stations(desk: TrainDesk, ids: List<String>, token: String?) = ids.chunked(AT_ONCE).flatMap { some ->
+        ask(desk, "odpt:Station", token, Named.serializer(), "owl:sameAs" to some.joinToString(","))
+    }.map { StationName(it.id, it.title?.replace(TERMINAL, "") ?: FarStations.of(it.id)?.name ?: romanized(it.id), it.code.orEmpty()) }
 
     suspend fun spots(line: TrainLine, token: String?): List<TrainSpot> =
         ask(deskOf(line), "odpt:Train", token, RawTrain.serializer(), "odpt:railway" to line.id)
@@ -164,20 +182,5 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
 
         /** 日本語の名前が分からない駅。データにある英字の名前を、そのまま区切って出す。 */
         internal fun romanized(id: String) = id.substringAfterLast('.').replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ")
-
-        /** 都営の窓口には、乗り入れ先の駅の名前が入っていない。その行き先になる駅の名前。 */
-        internal val FAR = mapOf(
-            "Hokuso.Hokuso.ImbaNihonIdai" to "印旛日本医大", "Hokuso.Hokuso.InzaiMakinohara" to "印西牧の原",
-            "Keikyu.Airport.HanedaAirportTerminal1and2" to "羽田空港", "Keikyu.Kurihama.KeikyuKurihama" to "京急久里浜",
-            "Keikyu.Kurihama.Misakiguchi" to "三崎口", "Keikyu.Kurihama.Miurakaigan" to "三浦海岸", "Keikyu.Main.KanagawaShimmachi" to "神奈川新町",
-            "Keikyu.Main.KanazawaBunko" to "金沢文庫", "Keikyu.Main.Shinagawa" to "品川", "Keikyu.Zushi.ZushiHayama" to "逗子・葉山",
-            "Keisei.Main.KeiseiNarita" to "京成成田", "Keisei.Main.KeiseiSakura" to "京成佐倉", "Keisei.Main.KeiseiTakasago" to "京成高砂",
-            "Keisei.Main.NaritaAirportTerminal1" to "成田空港", "Keisei.Main.Sogosando" to "宗吾参道", "Keisei.NaritaSkyAccess.NaritaAirportTerminal1" to "成田空港",
-            "Keisei.Oshiage.Aoto" to "青砥", "Shibayama.Shibayama.ShibayamaChiyoda" to "芝山千代田",
-            "Sotetsu.Izumino.Shonandai" to "湘南台", "Sotetsu.Main.Ebina" to "海老名", "Sotetsu.Main.Yamato" to "大和", "Sotetsu.SotetsuShinYokohama.Nishiya" to "西谷",
-            "Tokyu.Meguro.Hiyoshi" to "日吉", "Tokyu.Meguro.MusashiKosugi" to "武蔵小杉", "Tokyu.TokyuShinYokohama.ShinYokohama" to "新横浜",
-            "Keio.KeioNew.Sasazuka" to "笹塚", "Keio.Sagamihara.Hashimoto" to "橋本", "Keio.Sagamihara.KeioTamaCenter" to "京王多摩センター", "Keio.Sagamihara.Wakabadai" to "若葉台",
-            "TokyoMetro.Namboku.ShirokaneTakanawa" to "白金高輪",
-        )
     }
 }

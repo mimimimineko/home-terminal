@@ -11,6 +11,21 @@ object LineMarks {
     private fun group(operator: String, vararg marks: Triple<String, String, String>) =
         marks.associate { (id, code, color) -> "odpt.Railway:$operator.$id" to Mark(code, color) }
 
+    /** 乗り入れ先として出てくる会社。色は、公開されている資料に近い色。 */
+    private val far = group(
+        "Tobu",
+        Triple("Tojo", "TJ", "#004098"), Triple("TobuSkytree", "TS", "#0F6CC3"), Triple("TobuSkytreeBranch", "TS", "#0F6CC3"), Triple("Isesaki", "TI", "#E60012"),
+        Triple("Nikko", "TN", "#F08300"), Triple("TobuUrbanPark", "TD", "#00A7DB"),
+    ) + group(
+        "Odakyu", Triple("Odawara", "OH", "#0085D0"), Triple("Enoshima", "OE", "#0085D0"), Triple("Tama", "OT", "#0085D0"),
+    )
+
+    /** どの路線も同じ記号と色の会社。 */
+    private val by = mapOf(
+        "Keisei" to Mark("KS", "#005AAA"), "Hokuso" to Mark("HS", "#00A0E9"), "Shibayama" to Mark("SR", "#00A650"), "Sotetsu" to Mark("SO", "#0071C1"),
+        "SaitamaRailway" to Mark("SR", "#2B6CB8"), "ToyoRapid" to Mark("TR", "#00A968"), "Minatomirai" to Mark("MM", "#09347A"),
+    )
+
     private val known: Map<String, Mark> =
         group(
             "Toei",
@@ -31,7 +46,7 @@ object LineMarks {
             Triple("Fukutoshin", "F", "#9C5E31"),
         ) + group(
             "Tokyu",
-            Triple("Toyoko", "TY", "#DA0442"), Triple("Meguro", "MG", "#009CD2"), Triple("DenEnToshi", "DT", "#20A288"), Triple("Oimachi", "OM", "#F18C43"),
+            Triple("Toyoko", "TY", "#DA0442"), Triple("Meguro", "MG", "#009CD2"), Triple("TokyuShinYokohama", "SH", "#6B2C91"), Triple("DenEnToshi", "DT", "#20A288"), Triple("Oimachi", "OM", "#F18C43"),
             Triple("Ikegami", "IK", "#EE86A7"), Triple("TokyuTamagawa", "TM", "#AE0378"), Triple("Setagaya", "SG", "#FCC70D"),
         ) + group(
             "Keikyu",
@@ -45,9 +60,10 @@ object LineMarks {
             Triple("Shinjuku", "SS", "#00A6BF"), Triple("Haijima", "SS", "#00A6BF"),
             // 色は、届いた一覧のものを使う。
             Triple("Kokubunji", "SK", ""), Triple("SeibuEn", "SK", ""), Triple("Tamako", "ST", ""), Triple("Tamagawa", "SW", ""), Triple("Yamaguchi", "SY", ""),
-        ) + group("TWR", Triple("Rinkai", "R", "#00418E"))
+        ) + group("TWR", Triple("Rinkai", "R", "#00418E")) + far
 
-    fun of(id: String): Mark? = known[id]
+    fun of(id: String): Mark? = known[id] ?: id.substringAfter(':').substringBefore('.').let { by[it] }
+
 }
 
 /** 「#00B2E5」を不透明な ARGB にする。形が違えば null。 */

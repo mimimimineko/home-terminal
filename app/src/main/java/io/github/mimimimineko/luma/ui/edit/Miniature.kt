@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.ui.edit
 
+import io.github.mimimimineko.luma.ui.theme.Themes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,6 +112,17 @@ internal fun MiniCard(
         Column(Modifier.padding(horizontal = 4.dp)) {
             Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** テーマの見本。設定と配置画面の両方で使う。 */
+@Composable
+internal fun ThemeCards(screen: Screen, index: Int, chosen: String, data: BoardData, columns: Int = 2, onPick: (String) -> Unit) {
+    val shown = rememberShown(Themes.all.size)
+    CardGrid(Themes.all, columns) { i, t, modifier ->
+        MiniCard(t.label, t.id == chosen, { onPick(t.id) }, modifier) {
+            if (i < shown) ScreenMini(screen, index, t, data) else Box(Modifier.fillMaxWidth().aspectRatio(SCREEN_RATIO))
         }
     }
 }

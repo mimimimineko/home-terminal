@@ -29,6 +29,9 @@ data class ServerCertificate(val fingerprint: String, val name: String, val expi
     }
 }
 
+/** 読んだ証明書。[url] は読めた https:// のURL。[known] なら端末が自分で確認でき、信頼の設定はいらない。 */
+data class FoundCertificate(val certificate: ServerCertificate, val url: String, val known: Boolean)
+
 /**
  * ふつうの確認に加えて、本人が信頼した1枚の証明書([trusted] は SHA-256)だけを通す。
  *

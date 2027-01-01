@@ -171,18 +171,12 @@ private fun ItemScope.Header(b: Board, height: Dp, modifier: Modifier = Modifier
 
 private fun Modifier.rule(color: Color) = drawBehind { drawLine(color, Offset(0f, size.height), Offset(size.width, size.height), 1.5.dp.toPx()) }
 
-/** 駅番号の札。上に路線の記号、下に数字。 */
+/** 行き先の駅番号の札。乗り入れ先の駅は、その会社の色と形で出す。番号の分からない駅では何も出さない。 */
 @Composable
-private fun ItemScope.StationCode(code: String, line: TrainLine, height: Dp) {
-    val parts = Regex("([A-Z]+)-?(\\d+)").matchEntire(code)?.destructured
-    val edge = line.argb?.let { Color(it) } ?: tone.muted
-    Box(Modifier.size(height).background(Color.White, RoundedCornerShape(height * 0.16f)).border(height * 0.1f, edge, RoundedCornerShape(height * 0.16f)).padding(height * 0.11f), Alignment.Center) {
-        if (parts != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            val (letters, digits) = parts
-            Words(letters, height * 0.29f, Color(0xFF111111))
-            Words(digits, height * 0.38f, Color(0xFF111111))
-        }
-    }
+private fun ItemScope.Destination(b: Board, row: SignRow, height: Dp) {
+    val to = row.departure.to.singleOrNull()?.takeIf { it.code.isNotEmpty() } ?: return
+    val line = if (to.line.id == b.line.id) b.line else to.line
+    StationMark(to.code, line, data.settings.signShapes[line.operator], height, plain = tone.muted)
 }
 
 /** 種別、時刻、行き先、いまの様子。列の幅はどの行でも同じ。 */
@@ -194,8 +188,7 @@ private fun ItemScope.DepartureRow(b: Board, row: SignRow, height: Dp, wide: Boo
         Words(row.departure.type, size * 0.74f, modifier = Modifier.weight(0.2f), fit = fit.map { it.departure.type }, least = 0.45f)
         Big(row.time, Modifier.weight(0.23f), max = size * 1.16f, align = TextAlign.End, fit = listOf(WIDEST_TIME))
         Row(Modifier.weight(if (wide) 0.4f else 0.54f), Arrangement.spacedBy(size * 0.24f), Alignment.CenterVertically) {
-            val code = row.departure.to.singleOrNull()?.code.orEmpty()
-            if (code.isNotEmpty() && row.departure.to.single().id.substringBeforeLast('.').substringAfter(':') == b.line.id.substringAfter(':')) StationCode(code, b.line, height * 0.62f)
+            Destination(b, row, height * 0.72f)
             Words(b.to(row), size, fit = fit.map(b::to), least = 0.4f)
         }
         if (wide) Extra(this@DepartureRow, row, size * 0.56f)
@@ -366,7 +359,10 @@ fun ItemScope.StationTable() = Signs(4) { b ->
                         when (i) {
                             0 -> TypePlate(row.departure.type, b.line, each * 0.8f, fit.map { it.departure.type })
                             1 -> Big(row.time, max = size * 1.1f, fit = listOf(WIDEST_TIME))
-                            2 -> Words(b.to(row), size, fit = fit.map(b::to), least = 0.45f)
+                            2 -> Row(horizontalArrangement = Arrangement.spacedBy(size * 0.25f), verticalAlignment = Alignment.CenterVertically) {
+                                Destination(b, row, each * 0.86f)
+                                Words(b.to(row), size, fit = fit.map(b::to), least = 0.45f)
+                            }
                             3 -> row.departure.platform?.let { Words("${it}番線", size * 0.8f) }
                             4 -> Words(
                                 listOfNotNull(state(row).ifEmpty { null }, row.cars?.let { "${it}両" }).joinToString(" "), size * 0.7f,
@@ -465,7 +461,12 @@ fun ItemScope.StationNext() = Signs(2) { b ->
                     val lines = if (tall) 3 else 2
                     for ((i, row) in b.sign.rows.take(lines).withIndex()) {
                         val late = state(row).takeIf { row.delay > 0 || row.departure.last }
-                        Words("${row.time}　${b.to(row)}　${row.departure.type}" + if (late == null) "" else "　$late", if (i == 0) normal else small * 1.1f, if (late != null) alert else if (i == 0) tone.ink else tone.muted, least = 0.4f)
+                        val size = if (i == 0) normal else small * 1.1f
+                        val color = if (late != null) alert else if (i == 0) tone.ink else tone.muted
+                        Row(horizontalArrangement = Arrangement.spacedBy(size * 0.3f), verticalAlignment = Alignment.CenterVertically) {
+                            Destination(b, row, size * 1.3f)
+                            Words("${row.time}　${b.to(row)}　${row.departure.type}" + if (late == null) "" else "　$late", size, color, least = 0.4f)
+                        }
                     }
                     message(b)?.let { Words(it, small, alert) }
                 }

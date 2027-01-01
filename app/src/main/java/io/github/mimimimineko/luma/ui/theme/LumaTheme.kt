@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import io.github.mimimimineko.luma.R
+import io.github.mimimimineko.luma.data.SignFace
 import io.github.mimimimineko.luma.data.Sky
 import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.model.ArtworkPace
@@ -16,8 +17,13 @@ import java.time.temporal.ChronoUnit
 
 object Fonts {
     val barlow = FontFamily(Font(R.font.barlow_medium, FontWeight.Medium), Font(R.font.barlow_semibold, FontWeight.SemiBold))
-    /** 路線記号の札の文字。 */
-    val sign = FontFamily(Font(R.font.barlow_extrabold, FontWeight.ExtraBold))
+    private val signs = mapOf(
+        SignFace.HIND to R.font.sign_hind, SignFace.MUKTA to R.font.sign_mukta, SignFace.SPARTAN to R.font.sign_spartan, SignFace.JOST to R.font.sign_jost,
+        SignFace.PLAY to R.font.sign_play, SignFace.ROBOTO to R.font.sign_roboto, SignFace.MAVEN to R.font.sign_maven, SignFace.BARLOW to R.font.sign_barlow,
+    ).mapValues { (_, font) -> FontFamily(Font(font, FontWeight.Bold)) }
+
+    /** 路線記号と駅番号の札の文字。tools/sign_fonts.py で作った、英大文字と数字だけの書体。 */
+    fun sign(face: SignFace): FontFamily = signs.getValue(face)
     val kaku = FontFamily(Font(R.font.zen_kaku_medium, FontWeight.Medium), Font(R.font.zen_kaku_bold, FontWeight.Bold))
     val maru = FontFamily(Font(R.font.zen_maru_medium, FontWeight.Medium), Font(R.font.zen_maru_bold, FontWeight.Bold))
     val mincho = FontFamily(Font(R.font.zen_mincho_bold, FontWeight.Bold))

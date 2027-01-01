@@ -29,9 +29,25 @@ data class LumaConfig(
     private val faces get() = board.scenes.flatMap { it.screens }.flatMap { it.items }.flatMap { it.faces }
 }
 
+/** 天気をどこから取るか。 */
+@Serializable
+enum class WeatherSource(val label: String) { OPEN_METEO("Open-Meteo"), JMA("気象庁") }
+
+/** 気象庁のときの、予報の区域と気温の地点。空なら、場所から決める。 */
+@Serializable
+data class WeatherChoice(
+    val source: WeatherSource = WeatherSource.OPEN_METEO,
+    val office: String = "",
+    val area: String = "",
+    val station: String = "",
+    /** これから1時間の雨を、Yahoo! から足すか。 */
+    val yahoo: Boolean = false,
+)
+
 @Serializable
 data class Settings(
     val place: Place = Place("東京", 35.6812, 139.7671),
+    val weather: WeatherChoice = WeatherChoice(),
     val grafana: Server = Server(),
     val zabbix: Server = Server(),
     val metrics: List<Metric> = emptyList(),

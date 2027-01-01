@@ -2,6 +2,8 @@ package io.github.mimimimineko.luma.data
 
 import io.github.mimimimineko.luma.model.Place
 import java.text.Normalizer
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -30,6 +32,12 @@ class Municipalities(lines: List<String>) {
             .sortedBy { it.first }
             .take(LIMIT)
             .map { it.second.place() }
+    }
+
+    /** [place] がある都道府県。日本の外なら null。 */
+    fun prefecture(place: Place): String? {
+        fun far(e: Entry) = hypot(e.latitude - place.latitude, (e.longitude - place.longitude) * cos(Math.toRadians(place.latitude)))
+        return entries.minByOrNull(::far)?.takeIf { far(it) < FAR }?.prefecture
     }
 
     /** 小さいほど近い。合わなければ null。 */
@@ -63,12 +71,17 @@ class Municipalities(lines: List<String>) {
 
     private companion object {
         const val LIMIT = 40
+
+        /** 緯度1度は、およそ111キロ。 */
+        const val FAR = 0.6
     }
 }
 
 /** 場所を名前で探す。日本の市区町村になければ、海外の都市などを Open-Meteo で探す。 */
 class PlaceFinder(private val openMeteo: OpenMeteo, readLines: () -> List<String>) {
     private val municipalities by lazy { Municipalities(readLines()) }
+
+    suspend fun prefecture(place: Place): String? = withContext(Dispatchers.IO) { municipalities.prefecture(place) }
 
     suspend fun search(name: String): List<Place> =
         withContext(Dispatchers.IO) { municipalities.search(name) }.ifEmpty { openMeteo.search(name) }

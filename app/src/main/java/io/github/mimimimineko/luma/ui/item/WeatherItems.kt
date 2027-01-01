@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.RainWords
 import io.github.mimimimineko.luma.data.Outing
 import io.github.mimimimineko.luma.data.Sky
+import io.github.mimimimineko.luma.data.SoonWords
 import io.github.mimimimineko.luma.data.SunTimes
 import io.github.mimimimineko.luma.data.Weather
+import io.github.mimimimineko.luma.data.YahooRain
 import io.github.mimimimineko.luma.data.windName
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -98,7 +100,7 @@ fun ItemScope.WeatherTomorrow() = WithWeather("天気") { w, _ ->
         SkyIcon(day.sky, cell * 0.8f)
         Spacer(Modifier.width(cell * 0.2f))
         Column {
-            Words("明日は${day.sky.label}", cell * 0.38f)
+            Words("明日は${day.label}", cell * 0.38f)
             Words("最高${day.high.degrees()} 最低${day.low.degrees()}", small, tone.muted, bold = false)
         }
     }
@@ -137,7 +139,7 @@ private fun ItemScope.DayForecast(w: Weather, name: String, date: java.time.Loca
         SkyIcon(day.sky, cell * 0.8f)
         Spacer(Modifier.width(cell * 0.2f))
         Column(Modifier.weight(1f)) {
-            Words("${name}は${day.sky.label}", cell * 0.38f)
+            Words("${name}は${day.label}", cell * 0.38f)
             Words("最高${day.high.degrees()} 最低${day.low.degrees()}" + if (item.h >= 2) "　雨${day.chance ?: 0}%" else "", small, tone.muted, bold = false)
         }
     }
@@ -305,7 +307,13 @@ fun ItemScope.WeeklyStrip() = WithWeather("週間天気") { w, title ->
 
 @Composable
 fun ItemScope.RainText() = WithWeather("雨") { w, title ->
-    Titled(title) { Big(RainWords.of(w, data.now.toLocalDateTime()), Modifier.weight(1f), numbers = false, max = cell * 0.7f) }
+    // Yahoo! の値が使えるあいだは、分の細かさで言える。使ったときは、決まりの出典を添える。
+    val soon = SoonWords.of(w.soon, data.now.toLocalDateTime())
+    val words = RainWords.of(w, data.now.toLocalDateTime())
+    Titled(if (soon == null) title else YahooRain.CREDIT) {
+        Big(soon ?: words, Modifier.weight(1f), numbers = false, max = cell * 0.7f)
+        if (soon != null && item.h >= 2) Words("そのあと: $words", small, tone.muted, bold = false)
+    }
 }
 
 @Composable

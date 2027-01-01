@@ -19,7 +19,7 @@ internal object SampleStations {
     private val omori = name("Omori", "大森", "JK18")
     private val order = listOf(
         name("Omiya", "大宮", "JK47"), name("Tamachi", "田町", "JK22"), name("TakanawaGateway", "高輪ゲートウェイ", "JK21"), name("Shinagawa", "品川", "JK20"),
-        name("Oimachi", "大井町", "JK19"), omori, name("Kamata", "蒲田", "JK17"), name("Kawasaki", "川崎", "JK16"), name("Sakuragicho", "桜木町", "JK11"), name("Isogo", "磯子", "JK06"), name("Ofuna", "大船", "JK01"),
+        name("Oimachi", "大井町", "JK19"), omori, name("Kamata", "蒲田", "JK17"), name("Kawasaki", "川崎", "JK16"), name("Tsurumi", "鶴見", "JK15"), name("Sakuragicho", "桜木町", "JK11"), name("Isogo", "磯子", "JK06"), name("Ofuna", "大船", "JK01"),
     )
     private fun at(id: String) = order.first { it.id.endsWith(".$id") }
 
@@ -49,7 +49,7 @@ internal object SampleStations {
             Scene.LATE -> listOf(train(SOUTH, first, at("Shinagawa"), at("Oimachi"), 4), train(SOUTH, first + 6, at("TakanawaGateway"), null, 2))
             else -> listOf(train(SOUTH, first, at("Oimachi"), null), train(SOUTH, first + 6, at("TakanawaGateway"), at("Shinagawa")))
         }
-        val north = listOf(train(NORTH, first, at("Kamata"), null), train(NORTH, first + 6, at("Sakuragicho"), at("Kawasaki")))
+        val north = listOf(train(NORTH, first, at("Kamata"), null), train(NORTH, first + 6, at("Tsurumi"), at("Kawasaki")))
         val pick = StationPick.OMORI
         val tables = StationTables(omori, pick.line.copy(code = "JK"), order, SOUTH, NORTH, table(NORTH, listOf(at("Omiya"))) + table(SOUTH, listOf(at("Isogo"), at("Ofuna"), at("Sakuragicho"))))
         return StationState(mapOf(pick.id to Feed(tables, read)), if (scene == Scene.PLANNED) emptyMap() else mapOf(pick.line.id to Feed(south + north, read)))

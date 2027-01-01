@@ -36,26 +36,29 @@ class CertificateQuestionTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test
-    fun trustingSavesTheFingerprint() {
+    @Test fun zabbixCanBeTrusted() = trusting(Source.ZABBIX) { it.zabbix }
+    @Test fun grafanaCanBeTrusted() = trusting(Source.GRAFANA) { it.grafana }
+
+    private fun trusting(source: Source, server: (Settings) -> Server) {
         val app = RuntimeEnvironment.getApplication() as LumaApp
+        val url = "https://192.168.1.10/monitor"
         val certificate = ServerCertificate("ab".repeat(32), "CN=nas.local", Instant.parse("2036-01-01T00:00:00Z"))
-        val settings = Settings(zabbix = Server("https://192.168.1.10/zabbix"))
+        val settings = if (source == Source.ZABBIX) Settings(zabbix = Server(url)) else Settings(grafana = Server(url))
         val monitor = MonitorState(
-            sources = mapOf(Source.ZABBIX to Feed(error = "サーバーの証明書を確認できません")),
-            rejected = mapOf(Source.ZABBIX to certificate),
+            sources = mapOf(source to Feed(error = "サーバーの証明書を確認できません")),
+            rejected = mapOf(source to certificate),
         )
         compose.setContent {
             AppChrome { SettingsScreen(app, LumaConfig(settings = settings), BoardData(ZonedDateTime.now(), settings, monitor = monitor), {}, {}, {}, SettingsPage.MONITOR, {}) }
         }
         compose.onNodeWithText("この証明書を信頼する").performScrollTo()
-        compose.onRoot().captureRoboImage("build/screens/certificate.png")
+        compose.onRoot().captureRoboImage("build/screens/certificate-${source.name.lowercase()}.png")
         compose.onNodeWithText("この証明書を信頼する").performClick()
         compose.waitUntil(5_000) {
             // 保存の結果を画面が見ていないので、届いた知らせを自分で流す。
             ShadowLooper.idleMainLooper()
-            app.config.value?.settings?.zabbix?.certificate?.isNotEmpty() == true
+            app.config.value?.settings?.let(server)?.certificate?.isNotEmpty() == true
         }
-        assertEquals(Server("https://192.168.1.10/zabbix", certificate.fingerprint), app.config.value!!.settings.zabbix)
+        assertEquals(Server(url, certificate.fingerprint), server(app.config.value!!.settings))
     }
 }

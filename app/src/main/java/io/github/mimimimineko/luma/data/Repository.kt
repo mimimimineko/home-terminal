@@ -5,6 +5,8 @@ import io.github.mimimimineko.luma.model.Place
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Source
+import io.github.mimimimineko.luma.model.WeatherChoice
+import io.github.mimimimineko.luma.model.WeatherSource
 import java.io.IOException
 import java.time.Clock
 import java.time.Duration
@@ -47,6 +49,7 @@ class Poller(private val interval: Duration, private val wake: Flow<Unit>) {
 /** 設定画面から接続を確かめられる相手。 */
 sealed interface CheckTarget {
     data object Weather : CheckTarget
+    data object Rain : CheckTarget
     data class Trains(val desk: TrainDesk) : CheckTarget
     data class Monitor(val source: Source) : CheckTarget
 }
@@ -62,12 +65,19 @@ class DataRepository(
     private val trainLines: Flow<List<TrainLine>> = settings.map { it.trains },
     private val stationPicks: Flow<List<StationPick>> = flowOf(emptyList()),
     val odptStations: OdptStations = OdptStations(http),
+    private val jma: JmaWeather = JmaWeather(http, clock),
+    private val yahoo: YahooRain = YahooRain(http),
+    /** 場所のある都道府県。日本の外なら null。 */
+    private val prefecture: suspend (Place) -> String? = { null },
 ) {
     private val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val secretsVersion = MutableStateFlow(0)
 
     private val _weather = MutableStateFlow(Feed<Weather>())
     val weather: StateFlow<Feed<Weather>> = _weather
+
+    private val _rain = MutableStateFlow(Feed<List<RainSpot>>())
+    val rain: StateFlow<Feed<List<RainSpot>>> = _rain
 
     private val _monitor = MutableStateFlow(MonitorState())
     val monitor: StateFlow<MonitorState> = _monitor
@@ -81,7 +91,8 @@ class DataRepository(
     fun start() {
         scope.launch { combine(stationPicks.distinctUntilChanged(), secretsVersion) { s, _ -> s }.collectLatest(stationFeeds::poll) }
         scope.launch { combine(trainLines.distinctUntilChanged { a, b -> a.map { it.id } == b.map { it.id } }, secretsVersion) { t, _ -> t }.collectLatest(::pollTrains) }
-        scope.launch { settings.map { it.place }.distinctUntilChanged().collectLatest(::pollWeather) }
+        scope.launch { settings.map { it.place to it.weather }.distinctUntilChanged().collectLatest { (place, choice) -> pollWeather(place, choice) } }
+        scope.launch { combine(settings.map { it.place to it.weather.yahoo }.distinctUntilChanged(), secretsVersion) { s, _ -> s }.collectLatest { (place, on) -> pollRain(place.takeIf { on }) } }
         scope.launch { settings.map { it.monitorFirst }.distinctUntilChanged().collect { first -> _monitor.update { it.copy(first = first) } } }
         scope.launch {
             val connections = settings.map { Connections(it.grafana, it.zabbix, it.metrics, it.pollSeconds) }.distinctUntilChanged()
@@ -103,17 +114,36 @@ class DataRepository(
 
     /** つながるかをその場で確かめる。つながれば伝える言葉を返し、だめなら理由を投げる。 */
     suspend fun check(target: CheckTarget, now: Settings): String = when (target) {
-        CheckTarget.Weather -> openMeteo.forecast(now.place).let { "${now.place.name}の天気が届きました" }
+        CheckTarget.Weather -> forecast(now.place, now.weather).let { w -> "${now.place.name}の天気が届きました" + (w.official?.let { "。${it.office.name} ${it.area(now.weather.area)?.name}の予報です" } ?: "") }
+        CheckTarget.Rain -> yahoo.soon(now.place, secrets.token(YahooRain.SECRET) ?: throw SourceException("Client IDを入れてください")).let { "これから1時間の雨が届きました" }
         is CheckTarget.Trains -> odpt.check(target.desk, target.desk.secret?.let(secrets::token))
         is CheckTarget.Monitor -> source(target.source, if (target.source == Source.GRAFANA) now.grafana else now.zabbix).status()
             .let { s -> "アラート ${s.alerts.size}件" + (s.watched?.let { "、見張っている項目 $it" } ?: "") }
     }
 
-    private suspend fun pollWeather(place: Place) {
+    private suspend fun forecast(place: Place, choice: WeatherChoice): Weather {
+        val base = openMeteo.forecast(place)
+        if (choice.source != WeatherSource.JMA) return base
+        val home = prefecture(place) ?: throw SourceException("気象庁の予報は、日本の中の場所でだけ使えます")
+        val office = JmaWeather.offices(home).firstOrNull { it.code == choice.office } ?: JmaWeather.office(home, place) ?: throw SourceException("この場所の予報は、気象庁にありません")
+        return jma.forecast(office).over(base, choice.area, choice.station)
+    }
+
+    /** これから1時間の雨。届かないときは、古い値を残さず消す。保存してはいけない決まりもある。 */
+    private suspend fun pollRain(place: Place?) {
+        _rain.value = Feed()
+        val id = secrets.token(YahooRain.SECRET)
+        if (place == null || id.isNullOrBlank()) return
+        Poller(RAIN_INTERVAL, wake).run {
+            attempt({ v -> _rain.value = Feed(v, clock.instant()) }, { e -> _rain.value = Feed(error = e.words) }) { yahoo.soon(place, id) }
+        }
+    }
+
+    private suspend fun pollWeather(place: Place, choice: WeatherChoice) {
         _weather.value = Feed()
         Poller(WEATHER_INTERVAL, wake).run {
             attempt({ value -> _weather.update { it.succeeded(value, clock.instant()) } }, { e -> _weather.update { it.failed(e.words) } }) {
-                openMeteo.forecast(place)
+                forecast(place, choice)
             }
         }
     }
@@ -194,6 +224,8 @@ class DataRepository(
 
     companion object {
         val WEATHER_INTERVAL: Duration = Duration.ofMinutes(15)
+
+        val RAIN_INTERVAL: Duration = Duration.ofMinutes(10)
 
         /** これより古い値は「古い」と画面に出す。 */
         val WEATHER_STALE: Duration = Duration.ofMinutes(50)

@@ -39,7 +39,10 @@ object StationOptions {
     fun write(station: StationPick): String = LumaJson.encodeToString(station)
 }
 
-data class StationName(val id: String, val name: String, val code: String = "")
+data class StationName(val id: String, val name: String, val code: String = "") {
+    /** この駅がある路線。乗り入れ先の駅なら、乗った路線とは会社も色も違う。 */
+    val line: TrainLine get() = id.substringAfter(':').substringBeforeLast('.').let { TrainLine("odpt.Railway:$it", "", it.substringBefore('.')) }
+}
 
 /** 時刻表の1本。[minute] は、その日の0時からの分。夜中の0時台から2時台は前の日の続きなので、24時以降として数える。 */
 data class Departure(

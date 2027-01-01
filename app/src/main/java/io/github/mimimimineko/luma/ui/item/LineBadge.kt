@@ -1,10 +1,13 @@
 package io.github.mimimimineko.luma.ui.item
 
+import io.github.mimimimineko.luma.data.SignFace
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -68,15 +71,39 @@ internal fun LineBadge(
     }
 }
 
+/** 駅番号の札。会社ごとの形の中に、上に路線の記号、下に数字を太い字で置く。[code] は「JK18」や「A-09」。 */
+@Composable
+internal fun StationMark(code: String, line: TrainLine, chosen: LineShape?, height: Dp, plain: Color = Color.Gray, outline: Color? = null) {
+    val (letters, digits) = Regex("([A-Za-z]+)-?(\\d+)").matchEntire(code)?.destructured ?: return
+    val look = SignLook.of(line.operator, chosen).station
+    val color = line.argb?.let { Color(it) } ?: plain
+    Shaped(look, color, height, onColor = false, outline) { ink ->
+        // 輪や角の丸い形では、上の字がふちに当たらないよう少し小さくする。
+        val large = look.shape == LineShape.FRAME || look.shape == LineShape.ROUND && look.corner < 0.3f
+        val room = 1f - (if (look.shape == LineShape.DOUBLE) look.edge + 0.04f else if (look.shape == LineShape.PLATE) 0.03f else look.edge) * 2
+        val top = height * room * if (large) 0.34f else 0.3f
+        val bottom = height * room * if (large) 0.41f else 0.36f
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(height * 0.055f)) {
+            Letters(letters.uppercase(), ink, top, look.face, tight = true)
+            Letters(digits, ink, bottom, look.face, tight = true)
+        }
+    }
+}
+
 @Composable
 private fun DrawnBadge(text: String, color: Color, look: SignLook, height: Dp, onColor: Boolean, outline: Color?) {
-    when (look.shape) {
-        LineShape.DOUBLE -> return DoubleRing(text, look.outer?.let { Color(it) } ?: color, look.inner?.let { Color(it) } ?: color, look.edge, height, onColor)
-        LineShape.TRAIN -> return TrainFront(text, color, height, onColor, outline)
-        else -> Unit
-    }
+    if (look.shape == LineShape.TRAIN) return TrainFront(text, color, look, height, onColor, outline)
+    val cap = look.cap * if (text.length == 1 && look.cap < 0.44f) 1.16f else 1f
+    Shaped(look, color, height, onColor, outline) { ink -> Letters(text, ink, height * cap, look.face) }
+}
+
+/** 札の形。[content] には、中に置く文字の色を渡す。 */
+@Composable
+private fun Shaped(look: SignLook, color: Color, height: Dp, onColor: Boolean, outline: Color?, content: @Composable (Color) -> Unit) {
+    if (look.shape == LineShape.DOUBLE) return DoubleRing(look.outer?.let { Color(it) } ?: color, look.inner?.let { Color(it) } ?: color, look.edge, height, onColor, content)
     val plate = look.shape == LineShape.PLATE
-    val shape = if (look.shape == LineShape.RING) CircleShape else RoundedCornerShape(height * if (plate) 0.24f else 0.1f)
+    val ring = look.shape == LineShape.RING
+    val shape = if (ring) CircleShape else RoundedCornerShape(height * look.corner)
     // 路線カラーの地の上では、塗りつぶしの札は色を逆にする。枠と輪は中が白いので、そのままで見える。
     val fill = if (!plate) Color.White else if (onColor) inkOn(color) else color
     val ink = when {
@@ -87,27 +114,24 @@ private fun DrawnBadge(text: String, color: Color, look: SignLook, height: Dp, o
         else -> dark
     }
     // 枠は、路線カラーの地に白い中身を重ねて描く。線として描くと、外側に白がにじむ。
-    val inner = if (look.shape == LineShape.RING) CircleShape else RectangleShape
+    val inner = if (ring) CircleShape else if (look.shape == LineShape.ROUND) RoundedCornerShape(height * (look.corner - look.edge).coerceAtLeast(0f)) else RectangleShape
     val edge = if (!plate) Modifier.padding(height * look.edge).background(fill, inner) else if (outline != null && !onColor) Modifier.border(height * 0.05f, outline, shape) else Modifier
-    val letters = height * when {
-        look.shape == LineShape.RING -> (1f - look.edge * 2) * if (text.length == 1) 0.94f else 0.7f
-        plate -> 0.8f
-        else -> 0.72f
-    }
-    Box(Modifier.size(if (plate) height * BADGE_WIDTH else height, height).background(if (plate) fill else color, shape).then(edge).padding(horizontal = height * 0.04f), Alignment.Center) {
-        Letters(text, ink, letters)
-    }
+    Box(Modifier.size(height).background(if (plate) fill else color, shape).then(edge).padding(horizontal = height * 0.045f), Alignment.Center) { content(ink) }
 }
 
-/** 札の中の文字。小さな札や離れた所でも読めるよう、テーマの書体によらず太い書体で書く。入りきらなければ縮める。 */
+/**
+ * 札の中の文字。小さな札や離れた所でも読めるよう、テーマの書体によらず太い書体で書く。幅に入りきらなければ縮める。
+ * [cap] は文字の高さ。書体はどれも、文字の高さが字の大きさの 0.7 倍で、上下のまん中に来るように作ってある。
+ */
 @Composable
-private fun Letters(text: String, ink: Color, height: Dp) {
-    val size = height.text()
+private fun Letters(text: String, ink: Color, cap: Dp, face: SignFace, tight: Boolean = false) {
+    val size = (cap / 0.7f).text()
     BasicText(
-        // 英字は下に余白のある書体なので、少し上げてまん中にそろえる。字の上下の余白のせいで小さくならないよう、高さではなく幅に合わせる。
-        text, Modifier.offset(y = height * -0.045f).wrapContentHeight(unbounded = true), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, autoSize = remember(size) { SteadySize(size * 0.4f, size, 20, 0f) },
+        // 字の上下の余白のせいで小さくならないよう、高さではなく幅に合わせる。
+        text, (if (tight) Modifier.height(cap) else Modifier).wrapContentHeight(unbounded = true), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+        autoSize = remember(size) { SteadySize(size * 0.4f, size, 20, 0f) },
         style = TextStyle(
-            ink, size, FontWeight.ExtraBold, fontFamily = Fonts.sign, textAlign = TextAlign.Center, lineHeight = 0.8.em,
+            ink, size, FontWeight.Bold, fontFamily = Fonts.sign(face), textAlign = TextAlign.Center, lineHeight = 0.84.em,
             platformStyle = PlatformTextStyle(includeFontPadding = false), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
         ),
     )
@@ -115,17 +139,15 @@ private fun Letters(text: String, ink: Color, height: Dp) {
 
 /** 外側の輪、白いすきま、塗りつぶした丸に白い文字。[onColor] では、輪が地に沈まないよう白くふちどる。 */
 @Composable
-private fun DoubleRing(text: String, outer: Color, inner: Color, edge: Float, height: Dp, onColor: Boolean) = Box(
+private fun DoubleRing(outer: Color, inner: Color, edge: Float, height: Dp, onColor: Boolean, content: @Composable (Color) -> Unit) = Box(
     Modifier.size(height).background(if (onColor) Color.White else outer, CircleShape).padding(if (onColor) height * 0.03f else 0.dp).background(outer, CircleShape)
-        .padding(height * edge).background(Color.White, CircleShape).padding(height * 0.04f).background(inner, CircleShape),
+        .padding(height * edge).background(Color.White, CircleShape).padding(height * 0.04f).background(inner, CircleShape).padding(horizontal = height * 0.045f),
     Alignment.Center,
-) {
-    Letters(text, if (contrast(Color.White, inner) >= LEAST) Color.White else inkOn(inner), height * if (text.length == 1) 0.66f else 0.48f)
-}
+) { content(if (contrast(Color.White, inner) >= LEAST) Color.White else inkOn(inner)) }
 
 /** 正面から見た電車。窓に路線記号が入る。形は自分で決めたもので、鉄道会社の図柄の写しではない。 */
 @Composable
-private fun TrainFront(text: String, color: Color, height: Dp, onColor: Boolean, outline: Color?) {
+private fun TrainFront(text: String, color: Color, look: SignLook, height: Dp, onColor: Boolean, outline: Color?) {
     val body = if (onColor) inkOn(color) else color
     val window = if (onColor && body != Color.White) color else Color.White
     Box(
@@ -143,7 +165,7 @@ private fun TrainFront(text: String, color: Color, height: Dp, onColor: Boolean,
         },
         Alignment.TopCenter,
     ) {
-        Box(Modifier.padding(top = height * 0.09f).size(height * 0.76f, height * 0.54f), Alignment.Center) { Letters(text, if (window == Color.White) dark else body, height * 0.58f) }
+        Box(Modifier.padding(top = height * 0.09f).size(height * 0.76f, height * 0.54f), Alignment.Center) { Letters(text, if (window == Color.White) dark else body, height * look.cap, look.face) }
     }
 }
 

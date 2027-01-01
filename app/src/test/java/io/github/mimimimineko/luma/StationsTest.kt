@@ -2,6 +2,7 @@ package io.github.mimimimineko.luma
 
 import io.github.mimimimineko.luma.data.DayTable
 import io.github.mimimimineko.luma.data.Departure
+import io.github.mimimimineko.luma.data.FarStations
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.OdptStations
@@ -182,6 +183,52 @@ class StationsTest {
     fun aStationWithoutATimetableIsAnError() = runTest {
         serve(mapOf("odpt:Railway" to railway))
         odpt.tables(omori, "k")
+    }
+
+    private val yurakucho = TrainLine("odpt.Railway:TokyoMetro.Yurakucho", "有楽町線", "TokyoMetro")
+
+    /** 有楽町線の、自社の終点、東武と西武への乗り入れ、控えにない駅。 */
+    private fun through() = listOf("TokyoMetro.Yurakucho.ShinKiba", "Tobu.Tojo.Kawagoeshi", "Seibu.Ikebukuro.Hanno", "Tobu.Tojo.Unknown").map { "odpt.Station:$it" }.let { ends ->
+        serve(
+            mapOf(
+                "odpt:StationTimetable" to ends.mapIndexed { i, e -> """{"odpt:departureTime":"10:1$i","odpt:destinationStation":["$e"]}""" }
+                    .joinToString(",", """[{"odpt:railDirection":"$down","odpt:calendar":"odpt.Calendar:Weekday","odpt:stationTimetableObject":[""", "]}]"),
+            ),
+        )
+    }
+
+    @Test
+    fun throughTrainsHaveTheNumberOfTheirLastStation() = runTest {
+        through()
+        val pick = StationPick("odpt.Station:TokyoMetro.Yurakucho.Ichigaya", "市ケ谷", yurakucho)
+        val to = odpt.tables(pick, "metro").tables.single().departures.map { it.to.single() }
+        assertEquals(listOf("JK01", "TJ22", "SI26", ""), to.map { it.code })
+        assertEquals("川越市", to[1].name)
+        assertEquals("行き先の会社の札で出す", "Tobu", to[1].line.operator)
+        assertEquals("odpt.Railway:Tobu.Tojo", to[1].line.id)
+        // トークンを入れていない窓口には、聞きに行かない。
+        val asked = (1..server.requestCount).map { server.takeRequest().url }
+        assertTrue(asked.none { "Tobu" in it.queryParameter("owl:sameAs").orEmpty() })
+    }
+
+    @Test
+    fun theOtherDeskIsAskedWithItsOwnToken() = runTest {
+        through()
+        val pick = StationPick("odpt.Station:TokyoMetro.Yurakucho.Ichigaya", "市ケ谷", yurakucho)
+        val to = odpt.tables(pick, "metro") { "private" }.tables.single().departures.map { it.to.single() }
+        assertEquals("届いた名前を、控えより先に使う", "Kawagoeshi駅", to[1].name)
+        val asked = (1..server.requestCount).map { server.takeRequest().url }.filter { it.queryParameter("owl:sameAs") != null && it.pathSegments.last() == "odpt:Station" }
+        assertEquals(mapOf("private" to true, "metro" to false), asked.associate { it.queryParameter("acl:consumerKey") to ("Tobu" in it.queryParameter("owl:sameAs")!!) })
+    }
+
+    @Test
+    fun farStationsAreFoundByTheirOwnLine() {
+        fun of(id: String) = FarStations.of("odpt.Station:$id")?.let { it.name to it.code }
+        assertEquals("日吉" to "TY13", of("Tokyu.Toyoko.Hiyoshi"))
+        assertEquals("日吉" to "MG13", of("Tokyu.Meguro.Hiyoshi"))
+        assertEquals("路線の書き方が違っても見つける", "我孫子" to "JL30", of("JR-East.Joban.Abiko"))
+        assertEquals("番号のない駅", "川越" to "", of("JR-East.SaikyoKawagoe.Kawagoe"))
+        assertNull(of("Nowhere.Line.Station"))
     }
 
     // ---------------- 設定 ----------------

@@ -53,7 +53,7 @@ open class LumaApp : Application() {
     val places by lazy { PlaceFinder(openMeteo) { resources.openRawResource(R.raw.municipalities).bufferedReader().use { it.readLines() } } }
     protected open fun createSecrets(): SecretStore = KeystoreSecretStore(this)
     val secrets by lazy { createSecrets() }
-    val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo, trainLines = config.filterNotNull().map { it.trainLines }, stationPicks = config.filterNotNull().map { it.stations }) }
+    val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo, trainLines = config.filterNotNull().map { it.trainLines }, stationPicks = config.filterNotNull().map { it.stations }, prefecture = { places.prefecture(it) }) }
     val lines by lazy { LineFinder(data.odpt, secrets, data.odptStations) }
     val signs by lazy { SignImages(this) }
     val link by lazy {

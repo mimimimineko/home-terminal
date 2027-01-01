@@ -156,14 +156,7 @@ object ItemKinds {
             ),
         ),
         ItemKind(
-            "outing", "お出かけ前の確認", "お出かけ", 5, 3,
-            listOf(
-                ItemView("check", "まとめて") { OutingChecks() }, ItemView("words", "文で") { OutingWords() }, ItemView("clothes", "服装の目安") { Clothes() }, ItemView("uv", "紫外線") { Ultraviolet() },
-            ),
-            examples = Examples.outing,
-        ),
-        ItemKind(
-            "train", "電車の運行状況", "お出かけ", 5, 2,
+            "train", "電車の運行状況", "電車", 5, 2,
             listOf(
                 ItemView("board", "一覧") { TrainBoard() },
                 ItemView("pages", "一覧を順に送る") { TrainPages() },
@@ -180,7 +173,7 @@ object ItemKinds {
             notable = { d, options -> d.trainWords(d.linesFor(options)).any { it.trouble } },
         ),
         ItemKind(
-            "station", "駅の発車標", "お出かけ", 6, 3,
+            "station", "駅の発車標", "電車", 6, 3,
             listOf(
                 ItemView("platform", "ホームの発車標") { StationPlatform() },
                 ItemView("approach", "列車の位置つき") { StationApproach() },
@@ -195,6 +188,13 @@ object ItemKinds {
                 ItemOption.Choice(TrainOptions.SECONDS, "両方の方面を順に見せる間隔", listOf(5, 10, 20, 30, 60).map { "$it" to if (it == 60) "1分" else "${it}秒" }) { "10" },
             ),
             examples = Examples.stations,
+        ),
+        ItemKind(
+            "outing", "お出かけ前の確認", "お出かけ", 5, 3,
+            listOf(
+                ItemView("check", "まとめて") { OutingChecks() }, ItemView("words", "文で") { OutingWords() }, ItemView("clothes", "服装の目安") { Clothes() }, ItemView("uv", "紫外線") { Ultraviolet() },
+            ),
+            examples = Examples.outing,
         ),
         ItemKind(
             "phone", "スマホの目覚まし", "時刻と日付", 4, 2,

@@ -29,7 +29,10 @@ enum class Sky(val label: String) {
 }
 
 data class Hour(val time: LocalDateTime, val temperature: Double, val sky: Sky, val chance: Int?, val millimeters: Double)
-data class Day(val date: LocalDate, val sky: Sky, val high: Double, val low: Double, val chance: Int?, val uv: Double? = null, val rain: Double? = null)
+data class Day(val date: LocalDate, val sky: Sky, val high: Double, val low: Double, val chance: Int?, val uv: Double? = null, val rain: Double? = null, val words: String? = null) {
+    /** 発表されたことばがあれば、そのまま使う。 */
+    val label: String get() = words ?: sky.label
+}
 
 data class Weather(
     val zone: ZoneId,
@@ -44,6 +47,10 @@ data class Weather(
     /** 風の吹いてくる向き。北が 0 で、時計まわりの角度。 */
     val windFrom: Int? = null,
     val pressure: Double? = null,
+    /** 気象庁の予報を重ねたときの、そのもとの予報。 */
+    val official: JmaForecast? = null,
+    /** これから1時間の雨。Yahoo! を使うときだけ入る。 */
+    val soon: List<RainSpot> = emptyList(),
 ) {
     fun hoursFrom(now: LocalDateTime): List<Hour> = hours.filter { !it.time.plusHours(1).isBefore(now) && it.time.plusHours(1) != now }
 
