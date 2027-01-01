@@ -189,7 +189,7 @@ private fun ItemScope.Badge(alert: Alert, size: Dp) = Box(Modifier.background(al
 /** 路線の札。帯の色に沈まないよう、白い台に載せる。 */
 @Composable
 internal fun ItemScope.Plaque(line: TrainLine, height: Dp) = Box(Modifier.background(Color.White, RoundedCornerShape(height * 0.14f)).padding(height * 0.08f)) {
-    LineBadge(line, data.settings.signShapes[line.operator], height * 0.84f, font = look.words)
+    LineBadge(line, data.settings.signShapes[line.operator], height * 0.84f)
 }
 
 /** 札のある路線だけ、名前の前に札を置く。 */

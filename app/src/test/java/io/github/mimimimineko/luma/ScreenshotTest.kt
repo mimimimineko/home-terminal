@@ -666,4 +666,20 @@ class ScreenshotTest {
         compose.waitForIdle()
         assertEquals(1, called)
     }
+
+    /** マニュアルに載せる、路線記号の札の画面。 */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun trainsWithBadges() {
+        val base = Samples.data(LocalDateTime.of(2027, 4, 20, 14, 32), Sky.SUNNY)
+        val lines = TrainLine.OPEN + TrainLine("odpt.Railway:Toei.Asakusa", "浅草線", "Toei") + TrainLine("odpt.Railway:Toei.Mita", "三田線", "Toei")
+        val data = base.copy(
+            settings = base.settings.copy(trains = lines),
+            trains = TrainState(lines.associate { it.id to Feed(fine.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }),
+        )
+        val board = Board("nature").updateScene("day") { s ->
+            s.copy(screens = s.screens.take(1).map { it.copy(items = it.items.filter { i -> i.kind != "train" && i.kind != "monitor" } + Item("t", "train", 7, 0, 5, 4, options = mapOf("mark" to "badge"))) })
+        }
+        shoot("trains", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, { _, _ -> }, {}) }
+    }
 }

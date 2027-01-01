@@ -16,6 +16,8 @@ import java.time.temporal.ChronoUnit
 
 object Fonts {
     val barlow = FontFamily(Font(R.font.barlow_medium, FontWeight.Medium), Font(R.font.barlow_semibold, FontWeight.SemiBold))
+    /** 路線記号の札の文字。 */
+    val sign = FontFamily(Font(R.font.barlow_extrabold, FontWeight.ExtraBold))
     val kaku = FontFamily(Font(R.font.zen_kaku_medium, FontWeight.Medium), Font(R.font.zen_kaku_bold, FontWeight.Bold))
     val maru = FontFamily(Font(R.font.zen_maru_medium, FontWeight.Medium), Font(R.font.zen_maru_bold, FontWeight.Bold))
     val mincho = FontFamily(Font(R.font.zen_mincho_bold, FontWeight.Bold))

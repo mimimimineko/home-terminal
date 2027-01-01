@@ -210,7 +210,7 @@ private fun ItemScope.Mark(line: TrainLine, all: List<TrainLine>, color: Color?,
 
 @Composable
 private fun ItemScope.Badge(line: TrainLine, color: Color, height: Dp) = LineBadge(
-    line, data.settings.signShapes[line.operator], height, font = look.words, plain = tone.muted,
+    line, data.settings.signShapes[line.operator], height, plain = tone.muted,
     onColor = color == tone.fill, outline = tone.ink.takeIf { contrast(color, ground) < 1.6f },
 )
 
