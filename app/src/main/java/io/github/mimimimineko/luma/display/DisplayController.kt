@@ -40,6 +40,8 @@ class DisplayController(
     context: Context,
     private val scope: CoroutineScope,
     private val settings: StateFlow<Settings>,
+    /** 朝の画面を出すあいだの明るさ。部屋が暗くても、消灯の時刻でも、こちらを優先する。 */
+    private val glow: StateFlow<Float?> = MutableStateFlow(null),
     private val canTurnOff: () -> Boolean,
 ) {
     private val sensors = context.getSystemService(SensorManager::class.java)
@@ -69,6 +71,7 @@ class DisplayController(
 
     fun start() {
         listen()
+        scope.launch { glow.collect { evaluate() } }
         scope.launch {
             while (true) {
                 evaluate()
@@ -108,9 +111,14 @@ class DisplayController(
     private fun evaluate() {
         val now = SystemClock.elapsedRealtime()
         val display = settings.value.display
+        // 消灯の判断は止めずに続けておく。朝の画面が終わったとき、暗ければすぐ消灯へ戻れる。
         val dark = policy.isDark(_lux.value, now, display)
         val scheduled = display.offBySchedule &&
             LocalTime.now().let { LightPolicy.inWindow(it.hour * 60 + it.minute, display.offFromMinute, display.offUntilMinute) }
+        glow.value?.let {
+            _state.value = DisplayState(Panel.ON, it)
+            return
+        }
         val panel = when {
             !dark && !scheduled -> Panel.ON
             now < peekUntil -> Panel.ON

@@ -79,6 +79,16 @@ object ItemKinds {
             listOf(ItemView("arc", "太陽の位置") { SunArc() }, ItemView("list", "時刻") { SunList() }),
         ),
         ItemKind(
+            "train", "電車の運行状況", "電車", 5, 2,
+            listOf(ItemView("board", "一覧") { TrainBoard() }),
+            notable = { d -> d.trainWords().any { it.trouble } },
+        ),
+        ItemKind(
+            "phone", "スマホの目覚まし", "時間", 4, 2,
+            listOf(ItemView("next", "次のアラーム") { PhoneNext() }),
+            notable = { d -> d.phone?.trouble == true },
+        ),
+        ItemKind(
             "monitor", "監視の状態", "監視", 3, 2,
             listOf(ItemView("words", "ことば") { MonitorWords() }),
             notable = { d -> d.monitor.configured && (d.monitor.alerts.isNotEmpty() || d.monitorStale) },

@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -12,7 +13,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.mimimimineko.luma.data.LumaJson
+import io.github.mimimimineko.luma.link.Morning
+import io.github.mimimimineko.luma.link.PairReply
+import io.github.mimimimineko.luma.link.PairRequest
+import io.github.mimimimineko.luma.link.PhoneRing
+import io.github.mimimimineko.luma.link.PhoneState
+import io.github.mimimimineko.luma.link.Protocol
+import io.github.mimimimineko.luma.link.Request
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Source
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,5 +104,51 @@ class AppTest {
         compose.waitUntil(5_000) { app.config.value!!.board != before }
         val date = { b: Board -> b.scenes.flatMap { it.screens }.flatMap { it.items }.filter { it.kind == "date" } }
         assertNotEquals(date(before), date(app.config.value!!.board))
+    }
+
+    /** スマホとつなぎ、鳴って、Lumaのボタンで止め、あいさつが出るまで。 */
+    @Test
+    fun thePhoneRingsAndLumaFollows() {
+        // 朝の景色は動き続けるので、端末の設定で動きを止めておく。
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        compose.onNodeWithText("スマホとつなぐ").performClick()
+        compose.waitUntil(5_000) { app.link.link.state.value.code != null }
+        compose.onRoot().captureRoboImage("build/screens/settings-pair.png")
+        val link = app.link.link
+        fun send(path: String, token: String?, body: String) = link.handle(Request(path, token, body)).also { compose.waitForIdle() }
+        val reply = send(Protocol.PAIR, null, LumaJson.encodeToString(PairRequest(link.state.value.code!!, "p", "Pixel")))
+        val token = LumaJson.decodeFromString<PairReply>(reply.body).token
+        compose.waitUntil(5_000) { app.settings.value.phone.paired }
+        compose.onNodeWithText("スマホとの連携を外す").assertExists()
+        compose.onRoot().captureRoboImage("build/screens/settings-paired.png")
+
+        // 設定を開いていても、鳴ったら朝の画面が前に出る。
+        fun state(ring: PhoneRing?, stopped: Boolean = false) = send(Protocol.STATE, token, LumaJson.encodeToString(PhoneState(System.nanoTime(), ring = ring, stopped = stopped))).body
+        val ring = PhoneRing("r1", "起きる", snooze = 5)
+        state(ring)
+        compose.waitUntil(5_000) { app.link.morning.value is Morning.Ringing }
+        compose.waitForIdle()
+        assertTrue(app.display.state.value.brightness == 1f)
+        compose.onNodeWithText("止める").performClick()
+        assertTrue("stop" in state(ring))
+        state(null, stopped = true)
+        compose.waitUntil(5_000) { app.link.morning.value !is Morning.Ringing }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("止める").assertDoesNotExist()
+        compose.onNodeWithText("Lumaの設定").assertExists()
+    }
+
+    @Test
+    fun zabbixCanBePreferredAndLinesCanBeAdded() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        compose.onAllNodesWithText("Zabbix")[0].performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.monitorFirst == Source.ZABBIX }
+        compose.onRoot().captureRoboImage("build/screens/settings-monitor.png")
+        compose.onNodeWithText("山手線").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("京浜東北線", "山手線") }
+        compose.onRoot().captureRoboImage("build/screens/settings-trains.png")
     }
 }

@@ -1,6 +1,7 @@
 package io.github.mimimimineko.luma
 
 import android.app.Application
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import io.github.mimimimineko.luma.data.DataRepository
@@ -11,8 +12,10 @@ import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
 import io.github.mimimimineko.luma.data.configStore
 import io.github.mimimimineko.luma.display.DisplayController
+import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.WakePermission
+import io.github.mimimimineko.luma.link.LinkController
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Settings
@@ -42,20 +45,34 @@ open class LumaApp : Application() {
     val http by lazy { createHttp() }
     val openMeteo by lazy { OpenMeteo(http) }
     val places by lazy { PlaceFinder(openMeteo) { resources.openRawResource(R.raw.municipalities).bufferedReader().use { it.readLines() } } }
-    val secrets: SecretStore by lazy { KeystoreSecretStore(this) }
+    protected open fun createSecrets(): SecretStore = KeystoreSecretStore(this)
+    val secrets by lazy { createSecrets() }
     val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo) }
-    val display by lazy { DisplayController(this, scope, settings) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
+    val link by lazy {
+        LinkController(this, scope, settings, secrets, change = { f -> updateSettings { it.copy(phone = f(it.phone)) } }, onRing = ::comeForward)
+    }
+    val display by lazy { DisplayController(this, scope, settings, link.glow) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
 
     /** 「確認した」アラート。同じアラートで何度も画面をふさがない。 */
     val acknowledged = MutableStateFlow(emptySet<String>())
 
     private var started = false
 
+    /** 画面が前に出ているか。[MainActivity] が知らせる。 */
+    var visible = false
+
+    /** 鳴ったとき、ほかのアプリを使っていても朝の画面を出す。「重ねて表示」の許可があるときだけできる。 */
+    private fun comeForward() {
+        if (visible || display.state.value.panel == Panel.OFF || !android.provider.Settings.canDrawOverlays(this)) return
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /** 画面か見張りが必要としたときに1度だけ動かす。 */
     fun startOnce() {
         if (started) return
         started = true
         data.start()
+        link.start()
         display.start()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {

@@ -50,6 +50,7 @@ class DataRepository(
     private val http: Http,
     private val openMeteo: OpenMeteo,
     private val clock: Clock = Clock.systemUTC(),
+    val odpt: OdptTrains = OdptTrains(http),
 ) {
     private val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val secretsVersion = MutableStateFlow(0)
@@ -60,8 +61,13 @@ class DataRepository(
     private val _monitor = MutableStateFlow(MonitorState())
     val monitor: StateFlow<MonitorState> = _monitor
 
+    private val _trains = MutableStateFlow(TrainState())
+    val trains: StateFlow<TrainState> = _trains
+
     fun start() {
+        scope.launch { combine(settings.map { it.trains }.distinctUntilChanged(), secretsVersion) { t, _ -> t }.collectLatest(::pollTrains) }
         scope.launch { settings.map { it.place }.distinctUntilChanged().collectLatest(::pollWeather) }
+        scope.launch { settings.map { it.monitorFirst }.distinctUntilChanged().collect { first -> _monitor.update { it.copy(first = first) } } }
         scope.launch {
             val connections = settings.map { Connections(it.grafana, it.zabbix, it.metrics, it.pollSeconds) }.distinctUntilChanged()
             combine(connections, secretsVersion) { c, _ -> c }.collectLatest(::pollMonitor)
@@ -94,7 +100,7 @@ class DataRepository(
             if (c.grafana.enabled) add(source(Source.GRAFANA, c.grafana))
             if (c.zabbix.enabled) add(source(Source.ZABBIX, c.zabbix))
         }
-        _monitor.value = MonitorState(sources.associate { it.source to Feed() }, c.metrics.associate { it.id to Feed() })
+        _monitor.value = MonitorState(sources.associate { it.source to Feed() }, c.metrics.associate { it.id to Feed() }, first = _monitor.value.first)
         val interval = Duration.ofSeconds(c.pollSeconds.toLong().coerceAtLeast(15))
         for (source in sources) {
             launch {
@@ -110,6 +116,27 @@ class DataRepository(
                         source.series(metric, clock.instant())
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun pollTrains(lines: List<TrainLine>) = coroutineScope {
+        // 選び直したときは、残した路線の値をそのまま使う。
+        _trains.update { old -> TrainState(lines.associate { it.id to (old.lines[it.id] ?: Feed()) }) }
+        for ((id, own) in lines.groupBy { it.operator }) launch {
+            val operator = TrainOperator.of(id)
+            fun each(change: (TrainLine, Feed<TrainStatus>) -> Feed<TrainStatus>) =
+                _trains.update { s -> s.copy(lines = s.lines + own.associate { it.id to change(it, s.lines[it.id] ?: Feed()) }) }
+            val token = operator?.let { secrets.token(it.desk.secret) }
+            if (operator == null || token.isNullOrBlank()) {
+                each { _, _ -> Feed(error = "設定でアクセストークンを入れてください") }
+                return@launch
+            }
+            Poller(TRAIN_INTERVAL, wake).run {
+                attempt(
+                    { v: Map<String, TrainStatus> -> each { line, feed -> feed.succeeded(v.getValue(line.id), clock.instant()) } },
+                    { e -> each { _, feed -> feed.failed(e.words) } },
+                ) { odpt.status(operator, own, token, clock.instant()) }
             }
         }
     }
@@ -147,6 +174,9 @@ class DataRepository(
 
         /** これより古い値は「古い」と画面に出す。 */
         val WEATHER_STALE: Duration = Duration.ofMinutes(50)
+
+        val TRAIN_INTERVAL: Duration = Duration.ofMinutes(2)
+        val TRAIN_STALE: Duration = Duration.ofMinutes(10)
 
         fun monitorStale(pollSeconds: Int): Duration = Duration.ofSeconds(maxOf(pollSeconds * 3L, 180L))
     }

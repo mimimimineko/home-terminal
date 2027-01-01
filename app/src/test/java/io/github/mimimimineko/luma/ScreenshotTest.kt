@@ -25,9 +25,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Sky
+import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainState
+import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.display.Panel
+import io.github.mimimimineko.luma.link.Morning
+import io.github.mimimimineko.luma.link.NextAlarm
+import io.github.mimimimineko.luma.link.PhoneRing
+import io.github.mimimimineko.luma.link.PhoneWords
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Defaults
 import io.github.mimimimineko.luma.model.Item
@@ -39,6 +47,9 @@ import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.LocalClock
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.moodOf
+import io.github.mimimimineko.luma.ui.morning.MorningScreen
+import io.github.mimimimineko.luma.ui.morning.Scene
+import io.github.mimimimineko.luma.ui.morning.SceneView
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
 import io.github.mimimimineko.luma.ui.theme.AppChrome
@@ -215,7 +226,7 @@ class ScreenshotTest {
             Column {
                 Motions.all.chunked(4).forEach { row ->
                     Row {
-                        for (m in row) MotionHost(target, m.id, Modifier.size(320.dp, 200.dp).padding(4.dp).clipToBounds()) {
+                        for (m in row) MotionHost(target, m.id, Modifier.size(320.dp, 200.dp).padding(4.dp).clipToBounds(), bare = true) {
                             Box(Modifier.fillMaxSize().background(if (it == 0) Color(0xFF1A659C) else Color(0xFFF6B548))) { Text(m.label, fontSize = 40.sp) }
                         }
                     }
@@ -231,6 +242,106 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screens/motions.png")
         compose.mainClock.advanceTimeBy(2_000)
         compose.onRoot().captureRoboImage("build/screens/motions-end.png")
+    }
+
+    /** 枠の中身には背景がない。前の文字と次の文字が重なって見えないことを、途中で止めて確かめる。 */
+    @Test
+    fun tilesDoNotGhost() {
+        var target by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Column(Modifier.background(Color.White)) {
+                Motions.forTile.chunked(4).forEach { row ->
+                    Row {
+                        for (m in row) MotionHost(target, m.id, Modifier.size(320.dp, 200.dp).padding(4.dp).clipToBounds(), bare = true) {
+                            Box(Modifier.fillMaxSize()) { Text("${m.label}\n" + if (it == 0) "前の表示" else "次の表示", fontSize = 48.sp, lineHeight = 60.sp, color = if (it == 0) Color.Red else Color.Blue) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { target = 1 }
+        for (shot in 1..4) {
+            repeat(10) {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.onRoot().captureRoboImage("build/screens/ghost-$shot.png")
+        }
+    }
+
+    /** 画面全体の切り替えでも、途中で前の文字が残らない。 */
+    private fun turning(motion: String) {
+        val data = Samples.data(sky = Sky.SUNNY)
+        val screens = Defaults.scenes.first { it.id == "day" }.screens
+        var target by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalClock provides Clock.fixed(data.now.toInstant(), data.now.zone)) {
+                MotionHost(target, motion, Modifier.fillMaxSize()) { i -> ScreenView(screens[i].items, StandardTheme, moodOf(screens[i], i, data), data) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { target = 1 }
+        for (shot in 1..3) {
+            repeat(12) {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.onRoot().captureRoboImage("build/screens/page-$motion-$shot.png")
+        }
+    }
+
+    @Test fun turningFade() = turning("fade")
+    @Test fun turningDepth() = turning("depth")
+    @Test fun turningFocus() = turning("focus")
+
+    // ---------------- 朝の画面、電車、スマホ ----------------
+
+    private fun trains(data: BoardData, vararg lines: Pair<String, TrainStatus>) = data.copy(
+        settings = data.settings.copy(trains = lines.map { TrainLine(it.first, it.first, "JR-East") }),
+        trains = TrainState(lines.associate { it.first to Feed(it.second, data.now.toInstant()) }),
+    )
+
+    private val fine = TrainStatus(true, "平常運転", "", null)
+    private val late = TrainStatus(false, "遅延", "大井町駅での人身事故の影響で、上下線に20分程度の遅れが出ています。", null)
+    private val ring = PhoneRing("r1", "起きる", "smart_1", "HATSUHI", snooze = 5)
+
+    private fun rise(name: String, morning: Morning, data: BoardData = trains(Samples.data(at(6, 30), Sky.PARTLY), "京浜東北線" to late)) =
+        shoot(name, data) { MorningScreen(morning, data, {}, {}, {}, moving = false) }
+
+    @Test fun ringing() = rise("rise-ring", Morning.Ringing(ring, pressed = false, hushed = false, reachable = true))
+    @Test fun ringingTask() = rise("rise-task", Morning.Ringing(ring.copy(canStop = false, scene = "SAKURA"), pressed = false, hushed = true, reachable = true))
+    @Test fun ringingLost() = rise("rise-lost", Morning.Ringing(ring.copy(scene = "RAIN"), pressed = false, hushed = false, reachable = false))
+    @Test fun dawn() = at(6, 30).let { rise("rise-dawn", Morning.Dawn(NextAlarm(it.plusMinutes(4).atZone(Samples.tokyo).toInstant().toEpochMilli(), scene = "ASAYAKE", early = 10), 0.6f)) }
+    @Test fun greeting() = rise("rise-greeting", Morning.Greeting("SEA"))
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun ringingPortrait() = rise("rise-ring-port", Morning.Ringing(ring, pressed = false, hushed = false, reachable = true))
+
+    private val phone = PhoneWords("接続中", "スマホとつながっています", false, NextAlarm(LocalDateTime.of(2026, 12, 27, 6, 30).atZone(Samples.tokyo).toInstant().toEpochMilli()), null)
+
+    @Test fun morningWithTrains() = home("morning-trains", trains(Samples.data(at(7, 52), Sky.SUNNY), "京浜東北線" to late, "山手線" to fine, "りんかい線" to fine).copy(phone = phone))
+
+    @Test
+    fun trainAndPhoneItems() {
+        val one = trains(Samples.data(), "京浜東北線" to late).copy(phone = phone.copy(short = "未接続", detail = "最後の確認 1:20 から知らせがありません", trouble = true))
+        val items = listOf(
+            Item("a", "train", 0, 0, 5, 2), Item("b", "train", 5, 0, 5, 1), Item("c", "train", 0, 2, 6, 4, tone = 2),
+            Item("d", "phone", 6, 2, 4, 2), Item("e", "phone", 6, 4, 4, 1, tone = 1),
+        )
+        shoot("items-new", one) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, one), one) }
+    }
+
+    /** スマホから届く景色を、ぜんぶ描けるか。 */
+    @Test
+    fun morningScenes() {
+        compose.setContent {
+            Column { Scene.entries.chunked(6).forEach { row -> Row { for (s in row) SceneView(s, Modifier.size(212.dp, 150.dp).padding(2.dp), moving = false) } } }
+        }
+        compose.onRoot().captureRoboImage("build/screens/scenes.png")
     }
 
     /** 12か所の風景を、季節と時間帯を変えながら一覧にする。 */

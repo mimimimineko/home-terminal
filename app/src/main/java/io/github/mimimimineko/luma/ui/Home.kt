@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -37,6 +38,9 @@ import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.item.PHONE_BADGE_SPACE
+import io.github.mimimimineko.luma.ui.item.PhoneBadge
+import io.github.mimimimineko.luma.ui.item.phoneBadge
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.theme.Themes
 import java.time.ZoneId
@@ -129,8 +133,10 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
         // 切り替えの途中は、時間帯が変わって一覧から消えたページも描くことがある。
         val current = latest.firstOrNull { it.key == key }
         val shown = remember(key) { mutableStateOf(current) }.also { if (current != null) it.value = current }.value
-        if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift)
+        if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift, foot = if (data.phoneBadge) PHONE_BADGE_SPACE else 0.dp)
     }
+
+    PhoneBadge(data, onSettings, Modifier.align(Alignment.BottomEnd).offset(shift.first, shift.second).padding(end = 8.dp))
 
     if (controls) Row(
         Modifier.align(Alignment.BottomCenter).padding(24.dp).background(Color(0xF2FFFFFF), RoundedCornerShape(16.dp)).padding(12.dp),

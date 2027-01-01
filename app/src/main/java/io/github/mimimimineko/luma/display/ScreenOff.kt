@@ -13,6 +13,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -77,6 +78,7 @@ object WakePermission {
 class ScreenOffService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,6 +87,8 @@ class ScreenOffService : Service() {
         if (wakeLock == null) {
             val power = getSystemService(PowerManager::class.java)
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "luma:watch").apply { acquire(MAX_WATCH_MILLIS) }
+            // 画面を消しているあいだも、スマホの目覚ましの知らせをすぐ受け取れるようにする。
+            wifiLock = applicationContext.getSystemService(WifiManager::class.java)?.createWifiLock(WIFI_MODE, "luma:link")?.apply { acquire() }
             watch()
         }
         return START_NOT_STICKY
@@ -137,11 +141,15 @@ class ScreenOffService : Service() {
 
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }
+        wifiLock?.let { if (it.isHeld) it.release() }
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
+        // 後から出た LOW_LATENCY は、画面が点いているときにしか効かない。
+        @Suppress("DEPRECATION")
+        private const val WIFI_MODE = WifiManager.WIFI_MODE_FULL_HIGH_PERF
         private const val CHANNEL = "screen-off"
         private const val NOTIFICATION_ID = 1
         private const val PROBE_EVERY_MILLIS = 60_000L

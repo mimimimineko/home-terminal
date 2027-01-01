@@ -107,6 +107,8 @@ fun ScreenView(
     portrait: Boolean = false,
     shift: Pair<Dp, Dp> = 0.dp to 0.dp,
     edge: Dp = 12.dp,
+    /** 下の端に空けておく高さ。つながりの印が項目に重ならないようにする。 */
+    foot: Dp = 0.dp,
     /** 入れ替わる枠で、時間によらず見せておくもの。配置画面で編集中のものを止めておくために使う。 */
     faceOf: (Item) -> Int? = { null },
 ) {
@@ -117,7 +119,7 @@ fun ScreenView(
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (side?.entering == true) side.progress else 1f }.background(look.ground)) {
             theme.Backdrop(look, mood)
         }
-        BoxWithConstraints(Modifier.offset(shift.first, shift.second).fillMaxSize().padding(edge)) {
+        BoxWithConstraints(Modifier.offset(shift.first, shift.second).fillMaxSize().padding(edge).padding(bottom = foot)) {
             val cols = if (portrait) Grid.PORTRAIT_COLS else Grid.COLS
             val rows = if (portrait) Grid.PORTRAIT_ROWS else Grid.ROWS
             val cellW = maxWidth / cols
@@ -173,7 +175,7 @@ private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp, 
     ) {
         val face = Face(item.kind, item.view, item.options)
         if (item.more.isEmpty()) FaceContent(face, ItemScope(data, item, look, tone, cell))
-        else MotionHost(face, item.turnMotion, Modifier.fillMaxSize(), Motions.forTile) { shown ->
+        else MotionHost(face, item.turnMotion, Modifier.fillMaxSize(), Motions.forTile, bare = true) { shown ->
             FaceContent(shown, ItemScope(data, item.showing(shown), look, tone, cell))
         }
     }
