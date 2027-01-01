@@ -149,8 +149,11 @@ class AppTest {
         compose.waitUntil(5_000) { app.settings.value.monitorFirst == Source.ZABBIX }
         compose.onRoot().captureRoboImage("build/screens/settings-monitor.png")
         compose.onNodeWithText("山手線").performScrollTo().performClick()
-        compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("京浜東北線", "山手線") }
+        compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("大江戸線", "新宿線", "山手線") }
         compose.onRoot().captureRoboImage("build/screens/settings-trains.png")
+        compose.onNodeWithText("このアプリについて").performScrollTo()
+        compose.onNodeWithText("問い合わせ先を開く").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/settings-about.png")
     }
 
     /** 設定で形を選び、見本で試し、本物が届いたら出て、確認したら閉じる。 */

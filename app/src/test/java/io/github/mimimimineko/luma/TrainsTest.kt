@@ -17,6 +17,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,6 +68,35 @@ class TrainsTest {
         assertTrue(odpt.status(TrainOperator.KEIKYU, listOf(line), "k", now)[line.id]!!.normal)
     }
 
+    /** 2027年1月1日に、実際の窓口から届いたものの写し。 */
+    @Test
+    fun toeiWorksWithoutAToken() = runTest {
+        reply(
+            """[{"@id":"urn:uuid:9979ed3b-e9c7-477b-9b83-9e2fc8f90784","@type":"odpt:TrainInformation","dc:date":"2027-01-01T22:32:00+09:00",
+            "@context":"http://vocab.odpt.org/context_odpt_TrainInformation.jsonld","dct:valid":"2027-01-01T22:37:00+09:00",
+            "owl:sameAs":"odpt.TrainInformation:Toei.Oedo","odpt:railway":"odpt.Railway:Toei.Oedo","odpt:operator":"odpt.Operator:Toei",
+            "odpt:timeOfOrigin":"2026-12-31T09:08:00+09:00","odpt:trainInformationText":{"ja":"現在、１５分以上の遅延はありません。"}}]""",
+        )
+        val line = TrainLine.OPEN.first()
+        val status = odpt.status(TrainOperator.TOEI, listOf(line), null, Instant.parse("2027-01-01T13:33:00Z"))[line.id]!!
+        assertTrue(status.normal)
+        assertEquals("情報が作られた時刻を出す。遅れが始まった時刻ではない", Instant.parse("2027-01-01T13:32:00Z"), status.at)
+        assertEquals(Instant.parse("2027-01-01T13:37:00Z"), status.until)
+        assertNull(server.takeRequest().url.queryParameter("acl:consumerKey"))
+    }
+
+    @Test
+    fun newsIsNotUsedAfterItsLimit() {
+        val base = Samples.data(LocalDateTime.of(2027, 1, 5, 7, 0))
+        val line = TrainLine.OPEN.first()
+        fun until(minutes: Long) = base.copy(
+            settings = base.settings.copy(trains = listOf(line)),
+            trains = TrainState(mapOf(line.id to Feed(TrainStatus(true, "平常運転", "", null, base.now.plusMinutes(minutes).toInstant()), base.now.toInstant()))),
+        ).trainWords().single().headline
+        assertEquals("平常運転", until(1))
+        assertEquals("不明", until(-1))
+    }
+
     @Test
     fun wordsAreJudgedCarefully() {
         fun judge(text: String, status: String = "") = OdptTrains.judge(status, text, null)
@@ -82,10 +112,11 @@ class TrainsTest {
     fun oldNewsIsNotShownAsCurrent() {
         val base = Samples.data(LocalDateTime.of(2027, 1, 5, 7, 0))
         fun at(minutes: Long): BoardData = base.copy(
+            settings = base.settings.copy(trains = listOf(keihin)),
             trains = TrainState(mapOf(keihin.id to Feed(TrainStatus(true, "平常運転", "", null), base.now.minusMinutes(minutes).toInstant()))),
         )
         assertEquals("平常運転", at(3).trainWords().single().headline)
         assertEquals("不明", at(30).trainWords().single().headline)
-        assertEquals("確認中", base.trainWords().single().headline)
+        assertEquals("確認中", base.trainWords().first().headline)
     }
 }

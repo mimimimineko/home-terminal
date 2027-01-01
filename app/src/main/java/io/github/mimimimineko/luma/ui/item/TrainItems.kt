@@ -22,18 +22,20 @@ import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.OdptTrains
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainStatus
+import java.time.Instant
 
 /** 1つの路線をひと目で。確かめられていないものを「平常」と言わない。 */
-data class TrainWords(val line: TrainLine, val headline: String, val detail: String, val trouble: Boolean)
+data class TrainWords(val line: TrainLine, val headline: String, val detail: String, val trouble: Boolean, val at: Instant? = null)
 
 fun BoardData.trainWords(): List<TrainWords> = settings.trains.map { line ->
     val feed = trains.lines[line.id] ?: Feed<TrainStatus>()
     val value = feed.value
-    val stale = feed.isStale(now.toInstant(), DataRepository.TRAIN_STALE)
+    val expired = value?.until?.isBefore(now.toInstant()) == true
+    val stale = expired || feed.isStale(now.toInstant(), DataRepository.TRAIN_STALE)
     when {
         value == null -> TrainWords(line, if (feed.error == null) "確認中" else "不明", feed.error.orEmpty(), false)
         stale -> TrainWords(line, "不明", feed.error ?: "${feed.updatedAt?.let(::clockTime)}から更新なし", false)
-        else -> TrainWords(line, value.headline, value.detail, !value.normal && value != OdptTrains.UNKNOWN)
+        else -> TrainWords(line, value.headline, value.detail, !value.normal && value.headline != OdptTrains.UNKNOWN.headline, value.at)
     }
 }
 
@@ -47,16 +49,20 @@ fun ItemScope.TrainBoard() {
             val rows = ((item.h - 0.7f) / 0.47f).toInt().coerceAtLeast(1)
             // 入りきらないときに、遅れている路線が隠れないようにする。
             val shown = if (lines.size <= rows) lines else lines.sortedByDescending { it.trouble }.take(rows)
-            if (roomy) Words("運行状況" + if (lines.size > rows) "（ほか${lines.size - rows}路線）" else "", small, tone.muted, bold = false)
+            if (roomy) Words(listOfNotNull("運行状況", timeOf(shown), if (lines.size > rows) "ほか${lines.size - rows}路線" else null).joinToString("　"), small, tone.muted, bold = false)
             Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
                 for (l in shown) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(cell * 0.15f), Alignment.CenterVertically) {
                     Words(l.line.name, normal, modifier = Modifier.weight(1f))
                     Headline(l)
+                    if (!roomy) timeOf(shown)?.let { Words(it, small, tone.muted, bold = false) }
                 }
             }
         }
     }
 }
+
+/** 情報がいつのものか。路線で違うときは、いちばん古い時刻にする。 */
+private fun ItemScope.timeOf(shown: List<TrainWords>) = shown.mapNotNull { it.at }.minOrNull()?.let { "${data.clockTime(it)}時点" }
 
 @Composable
 private fun ItemScope.Headline(l: TrainWords) {
@@ -68,7 +74,12 @@ private fun ItemScope.Headline(l: TrainWords) {
 
 @Composable
 private fun ItemScope.OneLine(l: TrainWords) = Column(Modifier.fillMaxSize()) {
-    Big("${l.line.name} ${l.headline}", Modifier.weight(1f), numbers = false, max = cell * 0.8f)
+    val time = timeOf(listOf(l))
+    Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.15f), Alignment.CenterVertically) {
+        Big("${l.line.name} ${l.headline}", Modifier.weight(1f), numbers = false, max = cell * 0.8f)
+        if (!roomy && time != null) Words(time, small, tone.muted, bold = false)
+    }
+    if (roomy && time != null) Words(time, small, tone.muted, bold = false)
     if (roomy && l.detail.isNotEmpty()) BasicText(
         l.detail,
         style = TextStyle(tone.muted, small.text(), FontWeight.Medium, fontFamily = look.words, lineHeight = 1.25.em),

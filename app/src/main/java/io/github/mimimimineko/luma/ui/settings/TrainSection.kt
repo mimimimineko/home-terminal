@@ -30,6 +30,7 @@ import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.trainWords
 import java.io.IOException
+import java.time.LocalTime
 
 /** 運行状況を出す路線と、公共交通オープンデータセンターのトークン。 */
 @Composable
@@ -54,8 +55,8 @@ fun TrainSection(app: LumaApp, data: BoardData) {
     var message by remember { mutableStateOf("") }
     LaunchedEffect(operator, saves) {
         found = if (operator == TrainOperator.JR_EAST) OdptTrains.common else emptyList()
-        val token = app.secrets.token(operator.desk.secret)
-        if (token == null) {
+        val token = operator.desk.secret?.let(app.secrets::token)
+        if (token == null && operator.desk.secret != null) {
             message = "路線を${if (found.isEmpty()) "出す" else "すべて出す"}には、下の「${operator.desk.label}」が必要です。"
             return@LaunchedEffect
         }
@@ -63,7 +64,7 @@ fun TrainSection(app: LumaApp, data: BoardData) {
         message = try {
             val all = app.data.odpt.lines(operator, token)
             if (all.isNotEmpty()) found = all
-            if (all.isEmpty()) "この会社の路線の一覧は届きませんでした" else ""
+            if (all.isEmpty()) "この会社の路線の一覧は届きませんでした" else "路線の一覧を ${LocalTime.now().let { "%d:%02d".format(it.hour, it.minute) }} に読み込みました"
         } catch (e: IOException) {
             "路線の一覧を読み込めません: ${e.message}"
         }
@@ -83,22 +84,24 @@ fun TrainSection(app: LumaApp, data: BoardData) {
 
     TokenForm(
         app, TrainDesk.CHALLENGE,
-        "JR東日本、東急、京急、東武、西武、京王に使います。公共交通オープンデータセンターの開発者サイトで「公共交通オープンデータチャレンジ2026」に応募すると受け取れます。データの提供は2027年3月ごろまでの予定です。",
+        "JR東日本、東急、京急、東武、西武、京王に使います。公共交通オープンデータセンターの開発者サイトで「公共交通オープンデータチャレンジ2026」にエントリーすると受け取れます。作品を応募する人だけが使えるデータです。データの提供は2027年3月ごろまでの予定です。",
     ) { saves++ }
-    TokenForm(app, TrainDesk.STANDARD, "東京メトロ、都営、横浜市営地下鉄などに使います。開発者サイトに登録すると受け取れます。") { saves++ }
+    TokenForm(app, TrainDesk.STANDARD, "東京メトロ、横浜市営地下鉄、りんかい線などに使います。開発者サイトに登録すると受け取れます。都営の路線は、トークンなしで使えます。") { saves++ }
     Note(
-        "公共交通データ: 公共交通オープンデータセンター。各事業者のデータをもとにしていますが、正確さや完全さは保証されません。" +
-            "表示の内容について、交通事業者へ直接問い合わせないでください。",
+        "この運行状況は、公共交通オープンデータセンターが提供するデータを使っています。各事業者のデータをもとにしていますが、正確さや完全さは保証されません。" +
+            "表示の内容について、交通事業者へ直接問い合わせないでください。問い合わせ先は、下の「このアプリについて」にあります。\n" +
+            "都営の運行状況: 東京都交通局のデータを、クリエイティブ・コモンズ・ライセンス 表示4.0国際（https://creativecommons.org/licenses/by/4.0/deed.ja）のもとで、見出しを付けて表示しています。",
     )
 }
 
 @Composable
 private fun TokenForm(app: LumaApp, desk: TrainDesk, help: String, onSaved: () -> Unit) {
+    val secret = desk.secret ?: return
     // 保存済みのトークンは画面に戻さない。
     var token by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(app.secrets.token(desk.secret) != null) }
+    var saved by remember { mutableStateOf(app.secrets.token(secret) != null) }
     fun save(value: String) {
-        app.secrets.setToken(desk.secret, value)
+        app.secrets.setToken(secret, value)
         saved = value.isNotEmpty()
         token = ""
         app.data.tokensChanged()

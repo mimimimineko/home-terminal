@@ -29,7 +29,7 @@ data class Settings(
     val shiftPixels: Boolean = true,
     val artwork: ArtworkPace = ArtworkPace.DAILY,
     /** 運行状況を出す路線。 */
-    val trains: List<TrainLine> = listOf(TrainLine.KEIHIN_TOHOKU),
+    val trains: List<TrainLine> = TrainLine.OPEN,
     val phone: PhoneSettings = PhoneSettings(),
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +98,8 @@ fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (
                 MonitorSection(app, config, data)
                 HorizontalDivider()
                 AlertSection(app, config, onTrial)
+                HorizontalDivider()
+                AboutSection()
             }
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(40.dp)) {
                 Section(Modifier.weight(1f), left)
@@ -109,6 +112,26 @@ fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (
         }
     }
 }
+
+/** 版と問い合わせ先。公共交通オープンデータのガイドラインで、問い合わせ先を示すことが求められている。 */
+@Composable
+private fun AboutSection() {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    Title("このアプリについて")
+    Text("Luma $version", style = MaterialTheme.typography.bodyLarge)
+    Note("使い方と問い合わせ先: $CONTACT\n表示の内容やアプリの動きについては、交通事業者や公共交通オープンデータセンターではなく、こちらへお知らせください。")
+    OutlinedButton({
+        // ブラウザのない端末では開けない。上にアドレスを書いてあるので、何もしない。
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, CONTACT.toUri()))
+        } catch (e: ActivityNotFoundException) {
+            Log.i("Luma", "ブラウザがありません", e)
+        }
+    }) { Text("問い合わせ先を開く") }
+}
+
+private const val CONTACT = "https://github.com/mimimimineko/home-terminal/issues"
 
 @Composable
 private fun Section(modifier: Modifier, content: @Composable () -> Unit) =

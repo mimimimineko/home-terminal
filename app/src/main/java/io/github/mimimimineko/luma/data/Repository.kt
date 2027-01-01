@@ -127,8 +127,8 @@ class DataRepository(
             val operator = TrainOperator.of(id)
             fun each(change: (TrainLine, Feed<TrainStatus>) -> Feed<TrainStatus>) =
                 _trains.update { s -> s.copy(lines = s.lines + own.associate { it.id to change(it, s.lines[it.id] ?: Feed()) }) }
-            val token = operator?.let { secrets.token(it.desk.secret) }
-            if (operator == null || token.isNullOrBlank()) {
+            val token = operator?.desk?.secret?.let(secrets::token)
+            if (operator == null || operator.desk.secret != null && token.isNullOrBlank()) {
                 each { _, _ -> Feed(error = "設定でアクセストークンを入れてください") }
                 return@launch
             }
@@ -175,7 +175,7 @@ class DataRepository(
         /** これより古い値は「古い」と画面に出す。 */
         val WEATHER_STALE: Duration = Duration.ofMinutes(50)
 
-        val TRAIN_INTERVAL: Duration = Duration.ofMinutes(2)
+        val TRAIN_INTERVAL: Duration = Duration.ofMinutes(1)
         val TRAIN_STALE: Duration = Duration.ofMinutes(10)
 
         fun monitorStale(pollSeconds: Int): Duration = Duration.ofSeconds(maxOf(pollSeconds * 3L, 180L))

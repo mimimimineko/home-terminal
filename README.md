@@ -10,13 +10,15 @@
 | ![アラートのL字](docs/images/alert-frame.png) | ![アラートのバナー](docs/images/alert-banner.png) |
 | ![夜](docs/images/night.png) | ![配置を変える](docs/images/editor.png) |
 
+使い方は[マニュアル](docs/MANUAL.md)にあります。アプリは[最新版のページ](https://github.com/mimimimineko/home-terminal/releases/latest)から入れられます。
+
 ## できること
 
 - 時計、日付、世界時計、カウントダウン、天気(いま・時間ごと・週間・雨)、日の出と日の入り、監視の状態・アラート・グラフ、好きな文字
 - Grafana と Zabbix の監視。重大なアラートは画面いっぱいに出し、値が古いときは「正常」と言わず「不明」にします
 - アラートの知らせ方は、重大と警告のそれぞれで、全画面、L字、バナー、流れるテロップから選べます。画面のふちの点滅も組み合わせられます。全画面のほかは、いつもの画面を縮めて出すので表示が隠れません
 - 監視は、Zabbix と Grafana のどちらを優先するかを選べます
-- 電車の運行状況。京浜東北線のほか、首都圏の路線を選んで並べられます
+- 電車の運行状況と、その情報が作られた時刻。都営の路線は何も用意しなくても使え、JR東日本や私鉄などはトークンを入れると選べます
 - スマホの目覚まし [WakeClock](https://github.com/mimimimineko/WakeClock) との連携。鳴る前に画面が朝焼けになり、スマホといっしょに鳴って、Luma の画面でも止められます
 - 部屋の明るさに合わせた輝度調整と、暗くなったときの消灯
 - 12x8 マスの自由な配置。朝・昼・夜ごとに何枚でも画面を作って順番を並び替えられ、9種類の動きで自動的に切り替わります。「流れて並び替わる」では、続けて出る項目が大きさを変えながら次の配置へ動きます
@@ -34,7 +36,7 @@ Android 8.0 以降で動きます。画面を軽く触ると「次の画面」�
 | 天気 | 市区町村の名前で探します。日本の市区町村は端末の中の一覧、海外は Open-Meteo を使います(初期値は東京) |
 | Grafana | URL と、権限が Viewer のサービスアカウントのトークン。グラフには Prometheus のデータソース UID と式 |
 | Zabbix | URL と API トークン。グラフにはアイテム ID |
-| 電車の運行状況 | [公共交通オープンデータセンター](https://developer.odpt.org/)のアクセストークン。JR東日本や私鉄の一部は「公共交通オープンデータチャレンジ2026」のトークン、東京メトロや都営などは通常のトークン |
+| 電車の運行状況 | 都営はなし。ほかは[公共交通オープンデータセンター](https://developer.odpt.org/)のアクセストークン。JR東日本や私鉄の一部は「公共交通オープンデータチャレンジ2026」のトークン、東京メトロなどは通常のトークン |
 | スマホの目覚まし | スマホの WakeClock。Luma の設定で「スマホとつなぐ」を押し、出た番号を WakeClock の「Lumaとつなぐ」に入れます |
 | 画面を消す | 端末管理の許可。Android 14 以降は「画面をオンにする」の許可も |
 | 再起動後に開く、ほかのアプリの上に朝の画面を出す | 「他のアプリの上に重ねて表示」の許可 |
@@ -86,6 +88,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 ## 使っているもの
 
 - 天気データ: [Open-Meteo.com](https://open-meteo.com/)(CC BY 4.0、非商用)
-- 運行状況: [公共交通オープンデータセンター](https://www.odpt.org/)。正確さや完全さは保証されません。表示の内容を交通事業者へ直接問い合わせないでください
+- 運行状況: [公共交通オープンデータセンター](https://www.odpt.org/)。正確さや完全さは保証されません。表示の内容を交通事業者へ直接問い合わせないでください。問い合わせ先は [Issues](https://github.com/mimimimineko/home-terminal/issues) です
+- 都営の運行状況: 東京都交通局、[運行情報](https://ckan.odpt.org/dataset/r_train_status-toei)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja))。見出しを付けて表示
 - 市区町村の位置: [Geolonia 住所データ](https://github.com/geolonia/japanese-addresses)(CC BY 4.0)を `tools/municipalities.py` で加工
 - 書体: Barlow Semi Condensed、Zen Kaku Gothic New、Zen Maru Gothic、Zen Old Mincho(SIL Open Font License、`third_party/fonts`)
