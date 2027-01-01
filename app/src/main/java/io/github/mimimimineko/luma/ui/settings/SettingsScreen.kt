@@ -120,7 +120,7 @@ private fun AboutSection() {
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     Title("このアプリについて")
     Text("Luma $version", style = MaterialTheme.typography.bodyLarge)
-    Note("使い方と問い合わせ先: $CONTACT\n表示の内容やアプリの動きについては、交通事業者や公共交通オープンデータセンターではなく、こちらへお知らせください。")
+    Note("問い合わせ先: $CONTACT\n表示の内容やアプリの動きについては、交通事業者や公共交通オープンデータセンターではなく、こちらへお知らせください。")
     OutlinedButton({
         // ブラウザのない端末では開けない。上にアドレスを書いてあるので、何もしない。
         try {
