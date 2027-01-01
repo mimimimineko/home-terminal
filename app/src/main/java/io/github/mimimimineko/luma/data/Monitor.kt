@@ -36,17 +36,24 @@ data class MonitorState(
     val series: Map<String, Feed<Series>> = emptyMap(),
     /** 確認できずに断った証明書。信頼するかを設定画面で本人に尋ねる。 */
     val rejected: Map<Source, ServerCertificate> = emptyMap(),
+    /** 先に見せる監視。つないでいなければ、ないものとして扱う。 */
+    val first: Source? = null,
 ) {
+    private val main: Source? get() = first?.takeIf { it in sources }
+
+    /** 先に見せる監視の取得状況。決めていなければ null。 */
+    val mainFeed: Pair<Source, Feed<SourceStatus>>? get() = main?.let { it to sources.getValue(it) }
+
     val configured get() = sources.isNotEmpty()
 
     val alerts: List<Alert>
         get() = sources.values.flatMap { it.value?.alerts.orEmpty() }
-            .sortedWith(compareByDescending<Alert> { it.severity }.thenByDescending { it.since })
+            .sortedWith(compareByDescending<Alert> { it.severity }.thenByDescending { it.source == main }.thenByDescending { it.since })
 
     val watched: Int?
         get() = sources.values.map { it.value?.watched ?: return null }.sum()
 
-    /** いちばん古い更新時刻。どれか1つでも未取得なら null。 */
+    /** いちばん古い更新時刻。どれか1つでも未取得なら null。先に見せる監視があれば、その時刻。 */
     val updatedAt: Instant?
-        get() = sources.values.map { it.updatedAt ?: return null }.minOrNull()
+        get() = mainFeed?.second?.updatedAt ?: if (main != null) null else sources.values.map { it.updatedAt ?: return null }.minOrNull()
 }

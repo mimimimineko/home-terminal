@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.model
 
+import io.github.mimimimineko.luma.data.TrainLine
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -17,11 +18,38 @@ data class Settings(
     val display: DisplaySettings = DisplaySettings(),
     /** この重さ以上のアラートを画面いっぱいに出す。 */
     val takeoverFrom: Severity = Severity.CRITICAL,
+    /** 先に見せる監視。null なら、どちらも同じに扱う。 */
+    val monitorFirst: Source? = null,
     val pollSeconds: Int = 60,
     val startOnBoot: Boolean = true,
     val shiftPixels: Boolean = true,
     val artwork: ArtworkPace = ArtworkPace.DAILY,
+    /** 運行状況を出す路線。 */
+    val trains: List<TrainLine> = listOf(TrainLine.KEIHIN_TOHOKU),
+    val phone: PhoneSettings = PhoneSettings(),
 )
+
+/** つながりを画面の端に出すか。 */
+@Serializable
+enum class PhoneSign(val label: String) { ALWAYS("いつも"), TROUBLE("問題があるときだけ"), NEVER("出さない") }
+
+/** スマホの目覚まし（WakeClock）といっしょに動くための設定。 */
+@Serializable
+data class PhoneSettings(
+    /** つないだスマホの名前。空なら、まだつないでいない。 */
+    val name: String = "",
+    val id: String = "",
+    val sound: Boolean = true,
+    /** Lumaで鳴らす音の大きさ。0 から 100。 */
+    val volume: Int = 60,
+    /** 鳴る何分前から朝焼けを始めるか。0 はしない。 */
+    val dawnMinutes: Int = 10,
+    /** 止めたあとの「おはようございます」を出すか。 */
+    val greeting: Boolean = true,
+    val sign: PhoneSign = PhoneSign.ALWAYS,
+) {
+    val paired get() = id.isNotEmpty()
+}
 
 /** 背景の絵柄が変わる間隔。 */
 @Serializable

@@ -25,7 +25,9 @@ import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.MonitorState
 import io.github.mimimimineko.luma.data.SunTimes
+import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.Weather
+import io.github.mimimimineko.luma.link.PhoneWords
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.ui.theme.Look
@@ -40,7 +42,11 @@ data class BoardData(
     val settings: Settings,
     val weather: Feed<Weather> = Feed(),
     val monitor: MonitorState = MonitorState(),
+    val trains: TrainState = TrainState(),
+    /** つないだスマホ。つないでいなければ null。 */
+    val phone: PhoneWords? = null,
 ) {
+
     val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)
     val weatherStale get() = weather.isStale(now.toInstant(), DataRepository.WEATHER_STALE)
     val monitorLimit get() = DataRepository.monitorStale(settings.pollSeconds)

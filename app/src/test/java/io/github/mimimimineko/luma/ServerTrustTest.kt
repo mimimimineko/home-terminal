@@ -4,6 +4,7 @@ import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.GrafanaSource
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.OpenMeteo
+import io.github.mimimimineko.luma.data.OdptTrains
 import io.github.mimimimineko.luma.data.SecretStore
 import io.github.mimimimineko.luma.data.ServerCertificate
 import io.github.mimimimineko.luma.data.SourceException
@@ -102,12 +103,12 @@ class ServerTrustTest {
     fun trustingInSettingsReconnectsAndClearsTheQuestion() = runBlocking {
         val settings = MutableStateFlow(Settings(grafana = Server(server.url("/").toString())))
         val secrets = object : SecretStore {
-            override fun token(source: Source) = "secret"
-            override fun setToken(source: Source, token: String) = Unit
+            override fun token(name: String) = "secret"
+            override fun setToken(name: String, token: String) = Unit
         }
         val scope = CoroutineScope(Dispatchers.Default)
         val unreachable = OpenMeteo(Http(), "http://127.0.0.1:1/", "http://127.0.0.1:1/")
-        val data = DataRepository(scope, settings, secrets, Http(), unreachable)
+        val data = DataRepository(scope, settings, secrets, Http(), unreachable, odpt = OdptTrains(Http()) { "http://127.0.0.1:1/" })
         try {
             data.start()
             val asked = withTimeout(10_000) { data.monitor.first { Source.GRAFANA in it.rejected } }.rejected.getValue(Source.GRAFANA)

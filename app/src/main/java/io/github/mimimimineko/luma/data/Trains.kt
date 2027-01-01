@@ -1,0 +1,140 @@
+package io.github.mimimimineko.luma.data
+
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+/** 運行状況を出す路線。[id] は公共交通オープンデータセンターの路線の名前。 */
+@Serializable
+data class TrainLine(val id: String, val name: String, val operator: String) {
+    companion object {
+        val KEIHIN_TOHOKU = TrainLine("odpt.Railway:JR-East.KeihinTohokuNegishi", "京浜東北線", "JR-East")
+    }
+}
+
+/** 公共交通オープンデータセンターの2つの窓口。それぞれ別のアクセストークンがいる。 */
+enum class TrainDesk(val secret: String, val label: String, val url: String) {
+    CHALLENGE("ODPT_CHALLENGE", "チャレンジ2026のアクセストークン", "https://api-challenge.odpt.org/api/v4/"),
+    STANDARD("ODPT", "通常のアクセストークン", "https://api.odpt.org/api/v4/"),
+}
+
+/** [status] は運行情報を出している名前。JR東日本だけ、路線の会社と違う。 */
+enum class TrainOperator(val id: String, val label: String, val desk: TrainDesk, val status: String = id) {
+    JR_EAST("JR-East", "JR東日本", TrainDesk.CHALLENGE, "jre-is"),
+    TOKYU("Tokyu", "東急", TrainDesk.CHALLENGE),
+    KEIKYU("Keikyu", "京急", TrainDesk.CHALLENGE),
+    TOBU("Tobu", "東武", TrainDesk.CHALLENGE),
+    SEIBU("Seibu", "西武", TrainDesk.CHALLENGE),
+    KEIO("Keio", "京王", TrainDesk.CHALLENGE),
+    TOKYO_METRO("TokyoMetro", "東京メトロ", TrainDesk.STANDARD),
+    TOEI("Toei", "都営", TrainDesk.STANDARD),
+    YOKOHAMA("YokohamaMunicipal", "横浜市営地下鉄", TrainDesk.STANDARD),
+    TWR("TWR", "りんかい線", TrainDesk.STANDARD),
+    MIR("MIR", "つくばエクスプレス", TrainDesk.STANDARD),
+    TAMA("TamaMonorail", "多摩モノレール", TrainDesk.STANDARD),
+    ;
+
+    companion object {
+        fun of(id: String) = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** 路線の様子。[normal] が false なら、遅れや運休などの知らせがある。 */
+data class TrainStatus(val normal: Boolean, val headline: String, val detail: String, val at: Instant?)
+
+/** 画面が見る運行状況の全体。路線の並びは設定の順。 */
+data class TrainState(val lines: Map<String, Feed<TrainStatus>> = emptyMap())
+
+class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String = { it.url }) {
+    /** [lines] は同じ会社の路線。届いた中に路線がなければ「情報なし」にし、平常とは言わない。 */
+    suspend fun status(operator: TrainOperator, lines: List<TrainLine>, token: String, now: Instant): Map<String, TrainStatus> {
+        val all = ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
+            .filter { info -> info.valid?.instant()?.isBefore(now) != true }
+        // 京急や西武は路線ごとに分けず、会社全体で1件だけを出す。
+        val whole = all.firstOrNull { it.railway == null }
+        return lines.associate { line ->
+            line.id to (all.filter { it.railway == line.id }.maxByOrNull { it.date.orEmpty() } ?: whole).let { it?.read() ?: UNKNOWN }
+        }
+    }
+
+    suspend fun lines(operator: TrainOperator, token: String): List<TrainLine> =
+        ask(operator.desk, "odpt:Railway", operator.id, token) { LumaJson.decodeFromString<List<Railway>>(it) }
+            .map { TrainLine(it.id, it.names.words() ?: it.title ?: it.id.substringAfterLast('.'), operator.id) }
+
+    private suspend fun <T> ask(desk: TrainDesk, kind: String, operator: String, token: String, parse: (String) -> T): T {
+        val address = (url(desk) + kind).toHttpUrl().newBuilder()
+            .addQueryParameter("odpt:operator", "odpt.Operator:$operator")
+            .addQueryParameter("acl:consumerKey", token.trim())
+            .build()
+        val text = http.get(address)
+        return reading { parse(text) }
+    }
+
+    @Serializable
+    private data class Information(
+        @SerialName("odpt:railway") val railway: String? = null,
+        @SerialName("odpt:trainInformationStatus") val status: JsonElement? = null,
+        @SerialName("odpt:trainInformationText") val text: JsonElement? = null,
+        @SerialName("dc:date") val date: String? = null,
+        @SerialName("odpt:timeOfOrigin") val origin: String? = null,
+        @SerialName("dct:valid") val valid: String? = null,
+    ) {
+        fun read(): TrainStatus = judge(status.words().orEmpty(), text.words().orEmpty(), (origin ?: date)?.instant())
+    }
+
+    @Serializable
+    private data class Railway(
+        @SerialName("owl:sameAs") val id: String,
+        @SerialName("dc:title") val title: String? = null,
+        @SerialName("odpt:railwayTitle") val names: JsonElement? = null,
+    )
+
+    companion object {
+        val UNKNOWN = TrainStatus(normal = false, headline = "情報なし", detail = "", at = null)
+
+        /** 「平常」と書いてあるときだけ平常とみなす。「平常運転に戻ったが遅れが残る」のような文は平常にしない。 */
+        fun judge(status: String, text: String, at: Instant?): TrainStatus {
+            val clean = text.replace(Regex("\\s+"), " ").trim()
+            val all = "$status $clean".replace(Regex("(遅延|遅れ|運休)(は|も)?(ありません|ございません|発生しておりません)"), "平常")
+            val trouble = Regex("遅れ|遅延|運休|見合|中止|運転変更|ダイヤ.{0,3}乱れ").containsMatchIn(all)
+            if (!trouble && Regex("平常|通常(どおり|通り)").containsMatchIn(all)) return TrainStatus(true, "平常運転", clean.takeIf { it != "平常運転" }.orEmpty(), at)
+            if (status.isBlank() && clean.isEmpty()) return UNKNOWN
+            val headline = status.trim().takeIf { it.isNotEmpty() && "平常" !in it } ?: when {
+                "見合" in all -> "運転見合わせ"
+                "遅れ" in all || "遅延" in all -> "遅延"
+                "運休" in all -> "一部運休"
+                "直通" in all && "中止" in all -> "直通運転中止"
+                else -> "お知らせ"
+            }
+            return TrainStatus(false, headline, clean, at)
+        }
+
+        /** トークンを入れる前でも選べる、首都圏のJRの主な路線。 */
+        val common: List<TrainLine> = listOf(TrainLine.KEIHIN_TOHOKU) + listOf(
+            "Yamanote" to "山手線", "ChuoRapid" to "中央線快速", "ShonanShinjuku" to "湘南新宿ライン", "Tokaido" to "東海道線",
+            "Yokosuka" to "横須賀線", "SobuRapid" to "総武線快速", "Utsunomiya" to "宇都宮線", "Takasaki" to "高崎線",
+            "Musashino" to "武蔵野線", "Nambu" to "南武線", "Yokohama" to "横浜線", "Keiyo" to "京葉線",
+            "JobanRapid" to "常磐線快速", "JobanLocal" to "常磐線各駅停車",
+        ).map { (id, name) -> TrainLine("odpt.Railway:JR-East.$id", name, "JR-East") }
+    }
+}
+
+/** 文字のままのことも、言語ごとに分けてあることもある。 */
+private fun JsonElement?.words(): String? = when (this) {
+    is JsonPrimitive -> contentOrNull
+    is JsonObject -> (this["ja"] as? JsonPrimitive)?.contentOrNull
+    else -> null
+}?.takeIf { it.isNotBlank() }
+
+private fun String.instant(): Instant? = try {
+    OffsetDateTime.parse(this).toInstant()
+} catch (e: DateTimeParseException) {
+    null
+}

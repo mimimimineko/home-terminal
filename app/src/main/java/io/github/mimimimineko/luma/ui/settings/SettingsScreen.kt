@@ -33,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +79,8 @@ fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onClose: (
                 Button(onClose) { Text("閉じる") }
             }
             val left = @Composable {
+                PhoneSection(app, config.settings.phone, data)
+                HorizontalDivider()
                 LookSection(app, config)
                 HorizontalDivider()
                 LightSection(app, config.settings.display)
@@ -86,6 +89,8 @@ fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onClose: (
             }
             val right = @Composable {
                 WeatherSection(app, data)
+                HorizontalDivider()
+                TrainSection(app, data)
                 HorizontalDivider()
                 MonitorSection(app, config, data)
             }
@@ -106,14 +111,14 @@ private fun Section(modifier: Modifier, content: @Composable () -> Unit) =
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp), Arrangement.spacedBy(12.dp)) { content() }
 
 @Composable
-private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleLarge)
+internal fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleLarge)
 
 @Composable
-private fun Note(text: String, error: Boolean = false) =
+internal fun Note(text: String, error: Boolean = false) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = Column {
+internal fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = Column {
     Text(label, style = MaterialTheme.typography.bodyLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((value, name) in options) FilterChip(value == selected, { onSelect(value) }, { Text(name) })
@@ -121,7 +126,7 @@ private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: 
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
     Arrangement.SpaceBetween, Alignment.CenterVertically,
 ) {
@@ -279,14 +284,24 @@ private fun WeatherSection(app: LumaApp, data: BoardData) {
 @Composable
 private fun MonitorSection(app: LumaApp, config: LumaConfig, data: BoardData) {
     Title("監視")
-    ServerForm(
-        app, Source.GRAFANA, config.settings.grafana, data, "http://192.168.1.10:3000",
-        "Grafanaの「サービスアカウント」で、権限をViewerにして作ったトークンを入れます。",
-    ) { server -> app.updateSettings { it.copy(grafana = server) } }
-    ServerForm(
-        app, Source.ZABBIX, config.settings.zabbix, data, "http://192.168.1.10/zabbix",
-        "Zabbixの「APIトークン」で、読み取りだけのユーザーに作ったトークンを入れます。",
-    ) { server -> app.updateSettings { it.copy(zabbix = server) } }
+    val first = config.settings.monitorFirst
+    Choice("優先する監視", listOf(null to "同じに扱う", Source.ZABBIX to "Zabbix", Source.GRAFANA to "Grafana"), first) { v ->
+        app.updateSettings { it.copy(monitorFirst = v) }
+    }
+    Note(if (first == null) "両方のアラートを、重い順、新しい順に並べます。" else "同じ重さのアラートは${first.label}を先に出し、監視の状態も${first.label}を中心に伝えます。もう片方の重いアラートは隠しません。")
+    // 優先するほうを上に置く。
+    for (source in Source.entries.sortedByDescending { it == first }) key(source) {
+        when (source) {
+            Source.GRAFANA -> ServerForm(
+                app, Source.GRAFANA, config.settings.grafana, data, "http://192.168.1.10:3000",
+                "Grafanaの「サービスアカウント」で、権限をViewerにして作ったトークンを入れます。",
+            ) { server -> app.updateSettings { it.copy(grafana = server) } }
+            Source.ZABBIX -> ServerForm(
+                app, Source.ZABBIX, config.settings.zabbix, data, "http://192.168.1.10/zabbix",
+                "Zabbixの「APIトークン」で、読み取りだけのユーザーに作ったトークンを入れます。",
+            ) { server -> app.updateSettings { it.copy(zabbix = server) } }
+        }
+    }
     MetricForm(app, config)
     Choice("画面いっぱいに知らせる重さ", listOf(Severity.WARNING to "警告から", Severity.CRITICAL to "重大だけ"), config.settings.takeoverFrom) { v ->
         app.updateSettings { it.copy(takeoverFrom = v) }
@@ -354,7 +369,7 @@ private fun CertificateQuestion(certificate: ServerCertificate, changed: Boolean
 
 @Composable
 private fun MetricForm(app: LumaApp, config: LumaConfig) {
-    var source by remember { mutableStateOf(if (config.settings.zabbix.enabled) Source.ZABBIX else Source.GRAFANA) }
+    var source by remember { mutableStateOf(config.settings.monitorFirst ?: if (config.settings.zabbix.enabled) Source.ZABBIX else Source.GRAFANA) }
     var label by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var datasource by remember { mutableStateOf("") }

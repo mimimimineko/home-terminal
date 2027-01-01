@@ -115,4 +115,26 @@ class GridTest {
         assertEquals("day", board.sceneAt(12 * 60).id)
         assertEquals("night", board.sceneAt(23 * 60).id)
     }
+
+    /** 手を加えていない朝の画面は、電車の運行状況が入った新しいものに替わる。 */
+    @Test
+    fun anUntouchedMorningGetsTheTrains() {
+        val old = Defaults.scenes.first().let { s ->
+            s.copy(
+                screens = s.screens.map { screen ->
+                    screen.copy(
+                        items = screen.items.filter { it.kind != "train" }.map {
+                            when (it.kind) {
+                                "sun" -> it.copy(w = 5)
+                                "monitor" -> it.copy(x = 5, w = 3)
+                                else -> it
+                            }
+                        },
+                    )
+                },
+            )
+        }
+        val renewed = Defaults.renew(Board(scenes = listOf(old))).scenes.first()
+        assertTrue(renewed.screens.first().items.any { it.kind == "train" })
+    }
 }

@@ -7,6 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,10 +34,12 @@ import io.github.mimimimineko.luma.display.DisplayState
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.ScreenOffService
+import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.morning.MorningScreen
 import io.github.mimimimineko.luma.ui.rememberMinute
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
@@ -54,8 +61,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.visible = true
         // 消灯中に電源ボタンで点けられたら、すぐ消し直さずに少し見せる。
         if (app.display.state.value.panel == Panel.OFF) app.display.peek()
+    }
+
+    override fun onStop() {
+        app.visible = false
+        super.onStop()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -91,6 +104,9 @@ private fun Root(app: LumaApp) {
     val config by app.config.collectAsStateWithLifecycle()
     val weather by app.data.weather.collectAsStateWithLifecycle()
     val monitor by app.data.monitor.collectAsStateWithLifecycle()
+    val trains by app.data.trains.collectAsStateWithLifecycle()
+    val phone by app.link.words.collectAsStateWithLifecycle()
+    val morning by app.link.morning.collectAsStateWithLifecycle()
     val display by app.display.state.collectAsStateWithLifecycle()
     val acknowledged by app.acknowledged.collectAsStateWithLifecycle()
     val now = rememberMinute()
@@ -98,7 +114,8 @@ private fun Root(app: LumaApp) {
 
     var place by rememberSaveable { mutableStateOf(Place.HOME) }
     var editing by rememberSaveable { mutableStateOf("" to "") }
-    val data = BoardData(now, loaded.settings, weather, monitor)
+    val data = BoardData(now, loaded.settings, weather, monitor, trains, phone)
+    val takeover = monitor.alerts.filter { it.severity >= loaded.settings.takeoverFrom && it.id !in acknowledged }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
     LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
     BackHandler(place != Place.HOME) { place = Place.HOME }
@@ -108,7 +125,7 @@ private fun Root(app: LumaApp) {
             board = loaded.board,
             data = data,
             panel = display.panel,
-            takeover = monitor.alerts.filter { it.severity >= loaded.settings.takeoverFrom && it.id !in acknowledged },
+            takeover = takeover,
             critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
             onAcknowledge = { app.acknowledged.value += monitor.alerts.map { it.id } },
             onEdit = { scene, screen ->
@@ -126,5 +143,13 @@ private fun Root(app: LumaApp) {
             onClose = { place = Place.HOME },
         )
         Place.SETTINGS -> SettingsScreen(app, loaded, data, onClose = { place = Place.HOME })
+    }
+
+    // 鳴っているあいだは何より前に出す。その前後の演出は、重大なアラートや設定の作業をふさがない。
+    val shown = morning?.takeIf { it is Morning.Ringing || (place == Place.HOME && takeover.isEmpty()) }
+    var last by remember { mutableStateOf(shown) }
+    if (shown != null) last = shown
+    AnimatedVisibility(shown != null, enter = fadeIn(tween(900)), exit = fadeOut(tween(900))) {
+        last?.let { MorningScreen(it, data, app.link.link::press, app.link.link::hush, app.link::dismiss) }
     }
 }

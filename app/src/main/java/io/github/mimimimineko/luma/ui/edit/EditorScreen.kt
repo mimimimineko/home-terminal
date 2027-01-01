@@ -369,7 +369,7 @@ private fun ItemInspector(state: EditorState, item: Item, data: BoardData, onTry
         is ItemOption.MetricChoice -> Group(option.label) {
             val metrics = data.settings.metrics
             if (metrics.isEmpty()) Text("設定の「グラフにする値」で登録すると選べます", style = MaterialTheme.typography.bodyMedium)
-            val chosen = face.options[option.key] ?: metrics.firstOrNull()?.id
+            val chosen = face.options[option.key] ?: (metrics.firstOrNull { it.source == data.settings.monitorFirst } ?: metrics.firstOrNull())?.id
             for (m in metrics) Chip(m.label, m.id == chosen) { state.changeFace { it.copy(options = it.options + (option.key to m.id)) } }
         }
     }

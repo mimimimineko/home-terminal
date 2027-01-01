@@ -18,11 +18,11 @@ data class Placed(val item: Item, val area: Rect, val fill: Color)
  * 「流れて並び替わる」動きのあいだ、前後の画面が互いの配置を知るためのもの。
  * 両方の画面にある項目は、前の場所から次の場所へ、大きさを変えながら動く。
  */
-class Passage(val progress: () -> Float) {
+class Passage(private val paired: Boolean = true, val progress: () -> Float) {
     var from by mutableStateOf(emptyList<Placed>())
     var to by mutableStateOf(emptyList<Placed>())
 
-    private val pairs by derivedStateOf { pair(from.map { it.item }, to.map { it.item }) }
+    private val pairs by derivedStateOf { if (paired) pair(from.map { it.item }, to.map { it.item }) else emptyMap() }
 
     fun partner(item: Item, entering: Boolean): Placed? =
         if (entering) pairs.entries.firstOrNull { it.value == item.id }?.let { p -> from.first { it.item.id == p.key } }

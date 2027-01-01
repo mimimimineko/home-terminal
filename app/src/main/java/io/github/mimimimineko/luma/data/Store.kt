@@ -45,16 +45,18 @@ fun configStore(context: Context): DataStore<LumaConfig> = DataStoreFactory.crea
 )
 
 interface SecretStore {
-    fun token(source: Source): String?
-    fun setToken(source: Source, token: String)
+    fun token(name: String): String?
+    fun setToken(name: String, token: String)
+    fun token(source: Source) = token(source.name)
+    fun setToken(source: Source, token: String) = setToken(source.name, token)
 }
 
 /** トークンは端末の Keystore にある鍵で暗号化して保存する。 */
 class KeystoreSecretStore(context: Context) : SecretStore {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
-    override fun token(source: Source): String? {
-        val stored = prefs.getString(source.name, null) ?: return null
+    override fun token(name: String): String? {
+        val stored = prefs.getString(name, null) ?: return null
         return try {
             val bytes = Base64.decode(stored, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -66,15 +68,15 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         }
     }
 
-    override fun setToken(source: Source, token: String) {
+    override fun setToken(name: String, token: String) {
         if (token.isBlank()) {
-            prefs.edit().remove(source.name).apply()
+            prefs.edit().remove(name).apply()
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val bytes = cipher.iv + cipher.doFinal(token.trim().encodeToByteArray())
-        prefs.edit().putString(source.name, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(name, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
     }
 
     private fun key(): SecretKey {

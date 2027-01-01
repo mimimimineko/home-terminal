@@ -185,4 +185,26 @@ class MonitorTest {
     fun valuesAreShort() {
         assertEquals(listOf("18", "18.5", "148", "12k", "2.5M", "1.2G", "-3.2"), listOf(18.0, 18.54, 148.4, 12_345.0, 2.5e6, 1.2e9, -3.2).map(::formatValue))
     }
+
+    @Test
+    fun thePreferredMonitorLeads() {
+        fun alert(id: String, from: Source, severity: Severity, minutes: Long) = Alert(id, id, "", severity, now.minusSeconds(minutes * 60), from)
+        val both = mapOf(
+            Source.GRAFANA to Feed(SourceStatus(listOf(alert("g", Source.GRAFANA, Severity.WARNING, 1), alert("G!", Source.GRAFANA, Severity.CRITICAL, 9)), 3), now),
+            Source.ZABBIX to Feed(SourceStatus(listOf(alert("z", Source.ZABBIX, Severity.WARNING, 60)), 3), now),
+        )
+        assertEquals(listOf("G!", "g", "z"), MonitorState(both).alerts.map { it.id })
+        assertEquals("重いものは、優先しないほうでも先に出す", listOf("G!", "z", "g"), MonitorState(both, first = Source.ZABBIX).alerts.map { it.id })
+    }
+
+    @Test
+    fun aBrokenSecondMonitorDoesNotHideThePreferredOne() {
+        val monitor = MonitorState(
+            mapOf(Source.GRAFANA to Feed<SourceStatus>().failed("届かない"), Source.ZABBIX to Feed(SourceStatus(emptyList(), 3), now)),
+        )
+        fun words(first: Source?) = BoardData(now.atZone(ZoneId.of("Asia/Tokyo")), Settings(monitorFirst = first), monitor = monitor.copy(first = first)).monitorWords()
+        assertTrue("不明" in words(null).toString())
+        val preferred = words(Source.ZABBIX).toString()
+        assertTrue(preferred, "正常" in preferred && "Grafana" in preferred)
+    }
 }

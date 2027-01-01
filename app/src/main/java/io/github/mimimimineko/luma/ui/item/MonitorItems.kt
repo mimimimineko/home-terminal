@@ -30,18 +30,23 @@ import kotlin.math.abs
 fun BoardData.monitorWords(): Pair<String, String> {
     if (!monitor.configured) return "未設定" to "設定でつなげます"
     val alerts = monitor.alerts
-    val reason = monitor.sources.entries.firstOrNull { it.value.error != null }?.let { "${it.key.label}: ${it.value.error}" }
+    val main = monitor.mainFeed
+    val reason = (main?.let { mapOf(it) } ?: monitor.sources).entries.firstOrNull { it.value.error != null }?.let { "${it.key.label}: ${it.value.error}" }
+    // 先に見せる監視が確かめられていても、もう片方が分からないことは黙らずに添える。
+    val unsure = monitor.sources.entries.firstOrNull { main != null && it.key != main.first && it.value.isStale(now.toInstant(), monitorLimit) }?.let { "${it.key.label}は不明" }
     val at = monitor.updatedAt?.let { "${clockTime(it)}更新" }.orEmpty()
     return when {
         monitor.updatedAt == null && reason == null -> "確認中" to ""
         monitor.updatedAt == null || monitorStale -> "不明" to (reason ?: at)
-        alerts.isNotEmpty() -> "${alerts.size}件の異常" to alerts.first().title
-        else -> "正常" to listOfNotNull(monitor.watched?.let { "${it}項目" }, at).joinToString("、")
+        alerts.isNotEmpty() -> "${alerts.size}件の異常" to listOfNotNull(alerts.first().title, unsure).joinToString("、")
+        else -> "正常" to listOfNotNull(unsure, monitor.watched?.let { "${it}項目" }, at).joinToString("、")
     }
 }
 
 /** 登録した値が1つも無い、または選んだ値が消えたときは null。 */
-private fun ItemScope.metric(): Metric? = data.settings.metrics.let { all -> all.firstOrNull { it.id == item.options["metric"] } ?: all.firstOrNull() }
+private fun ItemScope.metric(): Metric? = data.settings.metrics.let { all ->
+    all.firstOrNull { it.id == item.options["metric"] } ?: all.firstOrNull { it.source == data.settings.monitorFirst } ?: all.firstOrNull()
+}
 
 fun formatValue(value: Double): String = when {
     abs(value) >= 1e9 -> String.format(Locale.ROOT, "%.1fG", value / 1e9)
