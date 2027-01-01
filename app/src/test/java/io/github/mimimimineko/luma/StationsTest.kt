@@ -119,6 +119,31 @@ class StationsTest {
         assertEquals(listOf("C", "B"), StationTables(loop[0], TrainLine.KEIHIN_TOHOKU, loop, down, up, emptyList()).before(up, 2).map { it.name })
     }
 
+    /** 2027年1月2日の朝に、山手線と大江戸線の本物の位置で見つけた読み違い。 */
+    @Test
+    fun aTrainThatGoesRoundIsNotShownTwice() {
+        val loop = listOf("A", "B", "C", "D", "E", "F", "A").map { StationName(it, it) }
+        val rows = table("Weekday", train("9:00", "a"), train("10:00", "a"), train("10:10", "b"), train("11:00", "a"))
+        val all = StationTables(loop[2], TrainLine.KEIHIN_TOHOKU, loop, down, up, listOf(rows))
+        val next = sign(all, weekday.atTime(9, 58), spot("a", "A", "B"))
+        assertEquals("前の周の時刻は出さない", listOf("10:00", "10:10", "11:00"), next.rows.map { it.time })
+        assertEquals("位置は、いちばん近い1本だけに付く", listOf(true, false, false), next.rows.map { it.spot != null })
+        assertEquals("通り過ぎて、次の周に向かっている", listOf("10:10", "11:00"), sign(all, weekday.atTime(10, 4), spot("a", "D", "E")).rows.map { it.time })
+    }
+
+    @Test
+    fun aStationPassedTwiceIsNotMistaken() {
+        // 都庁前のように、回ったあとでもう一度通り、その先へ抜ける。
+        val six = listOf("T", "A", "B", "S", "T", "N", "H").map { StationName(it, it) }
+        val all = StationTables(six[3], TrainLine.KEIHIN_TOHOKU, six, down, up, listOf(table("Weekday", train("10:00", "a"), train("10:10", "b"))))
+        val at = weekday.atTime(10, 5)
+        fun left(from: String, to: String?) = sign(all, at, spot("a", from, to)).rows.map { it.time }
+        assertEquals("もう通り過ぎて、その先へ向かっている", listOf("10:10"), left("T", "N"))
+        assertEquals("どちらの通過か分からない", listOf("10:10"), left("T", null))
+        assertEquals("遅れて、まだ手前にいる", listOf("10:00", "10:10"), left("T", "A"))
+        assertEquals("図にも描かない", 0, sign(all, at, spot("a", "T", "N")).approach!!.trains.size)
+    }
+
     // ---------------- 届いたデータを読む ----------------
 
     private val omori = StationPick.OMORI
