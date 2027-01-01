@@ -21,6 +21,7 @@ import io.github.mimimimineko.luma.link.PhoneRing
 import io.github.mimimimineko.luma.link.PhoneState
 import io.github.mimimimineko.luma.link.Protocol
 import io.github.mimimimineko.luma.link.Request
+import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Source
 import org.junit.Assert.assertNotEquals
@@ -150,5 +151,24 @@ class AppTest {
         compose.onNodeWithText("山手線").performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("京浜東北線", "山手線") }
         compose.onRoot().captureRoboImage("build/screens/settings-trains.png")
+    }
+
+    /** 設定で形を選び、見本で試し、本物が届いたら出て、確認したら閉じる。 */
+    @Test
+    fun alertShapeIsChosenTriedAndAcknowledged() {
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        compose.onAllNodesWithText("L字")[0].performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.criticalSign.shape == AlertShape.FRAME }
+        compose.onNodeWithText("重大で画面のふちを点滅させる").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.criticalSign.blink }
+        compose.onRoot().captureRoboImage("build/screens/settings-alert.png")
+        compose.onNodeWithText("重大を試しに出す").performScrollTo().performClick()
+        compose.onNodeWithText("本物のアラートは、ここに名前と場所が出ます").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/alert-trial.png")
+        compose.onNodeWithText("確認した").performClick()
+        compose.onNodeWithText("本物のアラートは、ここに名前と場所が出ます").assertDoesNotExist()
+        compose.onNodeWithText("Lumaの設定").assertExists()
     }
 }

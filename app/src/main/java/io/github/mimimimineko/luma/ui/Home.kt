@@ -6,7 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -81,8 +81,7 @@ fun Home(
     board: Board,
     data: BoardData,
     panel: Panel,
-    /** 画面いっぱいに出すアラート。 */
-    takeover: List<Alert>,
+    alerts: AlertPlan,
     critical: List<Alert>,
     onAcknowledge: () -> Unit,
     onEdit: (sceneId: String, screenId: String) -> Unit,
@@ -91,12 +90,15 @@ fun Home(
     when (panel) {
         Panel.BLACK, Panel.OFF -> Box(Modifier.fillMaxSize().background(Color.Black))
         Panel.NIGHT_ALERT -> NightAlert(critical, data)
-        Panel.ON -> if (takeover.isNotEmpty()) Takeover(takeover, data, onAcknowledge) else Rotation(board, data, onEdit, onSettings)
+        Panel.ON -> AlertFrame(alerts, data, onAcknowledge) {
+            // 形のない点滅だけの知らせは、画面を触ると出るボタンで閉じる。
+            Rotation(board, data, onEdit, onSettings, onAcknowledge.takeIf { alerts.blinkOnly })
+        }
     }
 }
 
 @Composable
-private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: () -> Unit, onAcknowledge: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val portrait = maxHeight > maxWidth
     val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
     val pages = pagesOf(scene, portrait, data)
@@ -138,10 +140,11 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
 
     PhoneBadge(data, onSettings, Modifier.align(Alignment.BottomEnd).offset(shift.first, shift.second).padding(end = 8.dp))
 
-    if (controls) Row(
+    if (controls) FlowRow(
         Modifier.align(Alignment.BottomCenter).padding(24.dp).background(Color(0xF2FFFFFF), RoundedCornerShape(16.dp)).padding(12.dp),
-        Arrangement.spacedBy(10.dp),
+        Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
+        if (onAcknowledge != null) Button(onAcknowledge) { Text("アラートを確認した") }
         if (pages.size > 1) OutlinedButton({ index++ }) { Text("次の画面") }
         Button({ onEdit(page.scene.id, page.screen.id) }) { Text("配置を変える") }
         Button(onSettings) { Text("設定") }

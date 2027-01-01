@@ -12,7 +12,10 @@ data class Alert(
     val severity: Severity,
     val since: Instant,
     val source: Source,
-)
+) {
+    /** 「確認した」の目印。同じアラートが重くなったら、もう一度知らせる。 */
+    val mark get() = "$severity $id"
+}
 
 /** 1つの監視サーバーから読んだ状態。watched は見張っている項目の数で、分からなければ null。 */
 data class SourceStatus(val alerts: List<Alert>, val watched: Int?)

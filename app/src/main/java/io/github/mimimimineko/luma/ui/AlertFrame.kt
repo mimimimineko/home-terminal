@@ -1,0 +1,270 @@
+package io.github.mimimimineko.luma.ui
+
+import android.provider.Settings as SystemSettings
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.dp
+import io.github.mimimimineko.luma.data.Alert
+import io.github.mimimimineko.luma.model.AlertShape
+import io.github.mimimimineko.luma.model.Settings
+import io.github.mimimimineko.luma.model.Severity
+import io.github.mimimimineko.luma.model.Source
+import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.ItemScope
+import io.github.mimimimineko.luma.ui.item.Words
+import io.github.mimimimineko.luma.ui.theme.Tone
+import java.time.Instant
+
+/** いま、どのアラートをどう知らせるか。全画面のものがあれば先に出し、確認したあとに残りを出す。 */
+data class AlertPlan(
+    /** 画面いっぱいに出すもの。 */
+    val full: List<Alert> = emptyList(),
+    /** 画面の端に出すもの。形は、いちばん重いものに合わせる。 */
+    val band: List<Alert> = emptyList(),
+    val shape: AlertShape = AlertShape.NONE,
+    /** ふちを点滅させる重さ。 */
+    val blink: Severity? = null,
+    /** 「確認した」で閉じるもの。 */
+    val shown: List<Alert> = emptyList(),
+) {
+    val blinkOnly get() = blink != null && shape == AlertShape.NONE
+
+    companion object {
+        /** [alerts] は重い順。 */
+        fun of(alerts: List<Alert>, settings: Settings, acknowledged: Set<String> = emptySet()): AlertPlan {
+            fun Alert.sign() = settings.signOf(severity)
+            val waiting = alerts.filter { it.sign().visible && it.mark !in acknowledged }
+            val full = waiting.filter { it.sign().shape == AlertShape.FULL }
+            val shown = full.ifEmpty { waiting }
+            val band = if (full.isEmpty()) waiting.filter { it.sign().shape != AlertShape.NONE } else emptyList()
+            return AlertPlan(
+                full, band, shown.map { it.sign().shape }.firstOrNull { it != AlertShape.NONE } ?: AlertShape.NONE,
+                shown.filter { it.sign().blink }.maxOfOrNull { it.severity }, shown,
+            )
+        }
+    }
+}
+
+/** 設定で知らせ方を試すときの見本。 */
+fun sampleAlert(severity: Severity, now: Instant) =
+    Alert("sample", "これは試し表示です", "本物のアラートは、ここに名前と場所が出ます", severity, now, Source.ZABBIX)
+
+/** 端末の設定で動きを止めていないか。 */
+@Composable
+internal fun rememberMotionAllowed(): Boolean {
+    val context = LocalContext.current
+    return remember { SystemSettings.Global.getFloat(context.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+}
+
+/** いつもの画面 [content] に、アラートを決められた形で添える。帯の分だけ画面を縮め、表示を隠さない。 */
+@Composable
+fun AlertFrame(plan: AlertPlan, data: BoardData, onAcknowledge: () -> Unit, content: @Composable () -> Unit) {
+    val moving = rememberMotionAllowed()
+    if (plan.full.isNotEmpty()) Box(Modifier.fillMaxSize()) {
+        Takeover(plan.full, data, onAcknowledge)
+        Blink(plan, moving)
+    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+        val portrait = maxHeight > maxWidth
+        val cell = if (portrait) maxWidth / 6 else maxHeight / 8
+        val notch = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+        // L字は縦横を同じ割合で縮め、残りの画面の形を変えない。
+        val side = maxWidth * if (portrait) 0.15f else 0.2f
+        val foot = maxHeight * if (portrait) 0.15f else 0.2f
+        val banner = (cell * if (portrait) 2f else 1.45f).coerceAtLeast(64.dp) + notch
+        val ticker = (cell * if (portrait) 1f else 0.8f).coerceAtLeast(56.dp)
+        val room = when (plan.shape) {
+            AlertShape.FRAME -> PaddingValues(start = side, bottom = foot)
+            AlertShape.BANNER -> PaddingValues(top = banner)
+            AlertShape.TICKER -> PaddingValues(bottom = ticker)
+            AlertShape.FULL, AlertShape.NONE -> PaddingValues(0.dp)
+        }
+        Box(Modifier.fillMaxSize().padding(room).clipToBounds()) { content() }
+        plan.band.firstOrNull()?.let { main ->
+            val fill = colorOf(main.severity)
+            val scope = ItemScope(data, noItem, plain(alertInk, fill), Tone(fill, alertInk), cell)
+            // 何日も出たままでも焼き付かないよう、中の文字も少しずつ動かす。
+            val (x, y) = if (data.settings.shiftPixels) pixelShift(data.now) else 0.dp to 0.dp
+            val inner = Modifier.offset(x / 2, y / 2)
+            when (plan.shape) {
+                AlertShape.FRAME -> {
+                    scope.Side(plan.band, portrait, onAcknowledge, Modifier.width(side).fillMaxHeight().background(fill).padding(bottom = foot).then(inner))
+                    scope.Foot(
+                        plan.band, portrait, onAcknowledge,
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(foot).background(fill).then(inner),
+                    )
+                }
+                AlertShape.BANNER -> scope.Banner(plan.band, portrait, onAcknowledge, Modifier.fillMaxWidth().height(banner).background(fill).padding(top = notch).then(inner))
+                AlertShape.TICKER -> scope.Ticker(plan.band, moving, onAcknowledge, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(ticker).background(fill))
+                AlertShape.FULL, AlertShape.NONE -> Unit
+            }
+        }
+        Blink(plan, moving)
+    }
+}
+
+private fun ItemScope.since(a: Alert) = "${data.clockTime(a.since)}から" + if (data.monitorStale) "（更新が止まっています）" else ""
+
+private fun ItemScope.detail(a: Alert) = listOf(a.detail, since(a)).filter { it.isNotEmpty() }.joinToString("　")
+
+private fun others(alerts: List<Alert>) = if (alerts.size > 1) "ほかに${alerts.size - 1}件: ${alerts[1].title}" else null
+
+/** 重さを、地の色と逆の札で出す。 */
+@Composable
+private fun ItemScope.Badge(severity: Severity, size: Dp) = Box(Modifier.background(alertInk).padding(horizontal = size * 0.35f, vertical = size * 0.12f)) {
+    Words(severity.label, size, colorOf(severity))
+}
+
+/** L字の縦の帯。 */
+@Composable
+private fun ItemScope.Side(alerts: List<Alert>, portrait: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
+    Column(modifier.padding(top = cell * 0.4f, bottom = cell * 0.15f, start = cell * 0.1f, end = cell * 0.1f), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // テレビのL字にならって縦に書く。
+            for (c in alerts.first().severity.label) Words("$c", cell * if (portrait) 0.7f else 1.1f, align = TextAlign.Center)
+            if (!portrait) Words(since(alerts.first()), cell * 0.32f, align = TextAlign.Center, lines = 3)
+        }
+        if (!portrait) Confirm(onAcknowledge)
+    }
+
+/** L字の横の帯。 */
+@Composable
+private fun ItemScope.Foot(alerts: List<Alert>, portrait: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
+    Row(modifier.padding(horizontal = cell * 0.35f, vertical = cell * 0.1f), Arrangement.spacedBy(cell * 0.3f), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(cell * 0.04f)) {
+            val main = alerts.first()
+            Words(main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            val more = others(alerts)
+            if (portrait) {
+                Words(detail(main), cell * 0.3f)
+                more?.let { Words(it, cell * 0.28f, bold = false) }
+            } else Words(listOfNotNull(main.detail.ifEmpty { null }, more).joinToString("　"), cell * 0.31f)
+        }
+        if (portrait) Confirm(onAcknowledge)
+    }
+
+@Composable
+private fun ItemScope.Banner(alerts: List<Alert>, portrait: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
+    Row(modifier.padding(horizontal = cell * 0.35f, vertical = cell * 0.1f), Arrangement.spacedBy(cell * 0.3f), Alignment.CenterVertically) {
+        val main = alerts.first()
+        if (!portrait) Badge(main.severity, cell * 0.5f)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(cell * 0.04f)) {
+            Words(if (portrait) "${main.severity.label}: ${main.title}" else main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            val more = others(alerts)
+            if (portrait) {
+                Words(detail(main), cell * 0.3f)
+                more?.let { Words(it, cell * 0.28f, bold = false) }
+            } else Words(listOfNotNull(detail(main), more).joinToString("　"), cell * 0.32f)
+        }
+        Confirm(onAcknowledge)
+    }
+
+/** 右から左へ流れるテロップ。動きを止めている端末では、流さずに出す。 */
+@Composable
+private fun ItemScope.Ticker(alerts: List<Alert>, moving: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
+    Row(modifier.padding(horizontal = cell * 0.2f), Arrangement.spacedBy(cell * 0.25f), Alignment.CenterVertically) {
+        Badge(alerts.first().severity, cell * 0.38f)
+        val rest = alerts.size - TICKER_ALERTS
+        val text = alerts.take(TICKER_ALERTS).mapIndexed { i, a -> (if (i == 0) "" else "【${a.severity.label}】") + "${a.title}　${detail(a)}" }
+            .joinToString("　　　") + if (rest > 0) "　　　ほかに${rest}件" else ""
+        if (!moving) Words(text, cell * 0.42f, modifier = Modifier.weight(1f))
+        else Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), Alignment.CenterStart) { Crawl(text) }
+        Confirm(onAcknowledge)
+    }
+
+@Composable
+private fun ItemScope.Crawl(text: String) = BoxWithConstraints {
+    val view = constraints.maxWidth
+    var wide by remember(text) { mutableIntStateOf(0) }
+    val speed = with(LocalDensity.current) { (cell * TICKER_CELLS_PER_SECOND).toPx() }
+    val travel by rememberUpdatedState(view + wide)
+    var moved by remember(text) { mutableFloatStateOf(0f) }
+    LaunchedEffect(text, speed) {
+        var last = withFrameNanos { it }
+        while (true) withFrameNanos { t ->
+            moved = (moved + (t - last) / 1e9f * speed).mod(travel.coerceAtLeast(1).toFloat())
+            last = t
+        }
+    }
+    Words(
+        text, cell * 0.42f,
+        modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).onSizeChanged { wide = it.width }
+            .graphicsLayer { translationX = view - moved },
+    )
+}
+
+/** 画面のふちをゆっくり点滅させる。光の刺激にならないよう、1秒に1回より遅くする。触る操作は下へ通す。 */
+@Composable
+private fun Blink(plan: AlertPlan, moving: Boolean) {
+    val severity = plan.blink ?: return
+    // 橙や黄の帯の上でも見えるよう、形と組み合わせるときは赤くする。
+    val color = if (plan.blinkOnly) colorOf(severity) else red
+    if (!moving) return Glow(color, remember { mutableFloatStateOf(1f) })
+    val strength = rememberInfiniteTransition("blink").animateFloat(0.08f, 1f, infiniteRepeatable(tween(BLINK_MILLIS / 2), RepeatMode.Reverse), "blink")
+    Glow(color, strength)
+}
+
+@Composable
+private fun Glow(color: Color, strength: State<Float>) = Box(
+    Modifier.fillMaxSize().drawBehind {
+        val line = size.minDimension * 0.014f
+        val deep = size.minDimension * 0.055f
+        val alpha = strength.value
+        val fade = arrayOf(0f to color, line / deep to color, line / deep + 0.01f to color.copy(alpha = 0.55f), 1f to color.copy(alpha = 0f))
+        val back = fade.map { (at, c) -> 1f - at to c }.reversed().toTypedArray()
+        drawRect(Brush.verticalGradient(*fade, startY = 0f, endY = deep), Offset.Zero, Size(size.width, deep), alpha)
+        drawRect(Brush.verticalGradient(*back, startY = size.height - deep, endY = size.height), Offset(0f, size.height - deep), Size(size.width, deep), alpha)
+        drawRect(Brush.horizontalGradient(*fade, startX = 0f, endX = deep), Offset.Zero, Size(deep, size.height), alpha)
+        drawRect(Brush.horizontalGradient(*back, startX = size.width - deep, endX = size.width), Offset(size.width - deep, 0f), Size(deep, size.height), alpha)
+    },
+)
+
+private val red = Color(0xFFC40018)
+private const val TICKER_ALERTS = 8
+private const val TICKER_CELLS_PER_SECOND = 1.6f
+private const val BLINK_MILLIS = 1_800

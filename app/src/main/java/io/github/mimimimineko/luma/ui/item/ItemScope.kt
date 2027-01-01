@@ -78,12 +78,13 @@ fun ItemScope.Words(
     bold: Boolean = true,
     align: TextAlign = TextAlign.Start,
     modifier: Modifier = Modifier,
+    lines: Int = 1,
 ) {
     val max = size.text()
     BasicText(
         text, modifier,
         style = style(color, bold, align, numbers = false, lineHeight = 1.2f),
-        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        maxLines = lines, softWrap = lines > 1, overflow = TextOverflow.Ellipsis,
         autoSize = TextAutoSize.StepBased(minFontSize = max * 0.5f, maxFontSize = max, stepSize = max * 0.05f),
     )
 }

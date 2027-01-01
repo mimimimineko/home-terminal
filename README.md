@@ -7,12 +7,14 @@
 | | |
 |---|---|
 | ![夕方](docs/images/nature-evening.png) | ![情報を多く](docs/images/day.png) |
+| ![アラートのL字](docs/images/alert-frame.png) | ![アラートのバナー](docs/images/alert-banner.png) |
 | ![夜](docs/images/night.png) | ![配置を変える](docs/images/editor.png) |
 
 ## できること
 
 - 時計、日付、世界時計、カウントダウン、天気(いま・時間ごと・週間・雨)、日の出と日の入り、監視の状態・アラート・グラフ、好きな文字
 - Grafana と Zabbix の監視。重大なアラートは画面いっぱいに出し、値が古いときは「正常」と言わず「不明」にします
+- アラートの知らせ方は、重大と警告のそれぞれで、全画面、L字、バナー、流れるテロップから選べます。画面のふちの点滅も組み合わせられます。全画面のほかは、いつもの画面を縮めて出すので表示が隠れません
 - 監視は、Zabbix と Grafana のどちらを優先するかを選べます
 - 電車の運行状況。京浜東北線のほか、首都圏の路線を選んで並べられます
 - スマホの目覚まし [WakeClock](https://github.com/mimimimineko/WakeClock) との連携。鳴る前に画面が朝焼けになり、スマホといっしょに鳴って、Luma の画面でも止められます
@@ -76,6 +78,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 | 電車の会社 | `data/Trains.kt` の `TrainOperator` |
 | テーマ | `LumaTheme` を実装して `Themes.all` |
 | 切り替えの動き | `ui/motion/Motions.kt` の `all` |
+| アラートを出す形 | `model/Settings.kt` の `AlertShape` と `ui/AlertFrame.kt` |
 | 監視サーバーの種類 | `MonitorSource` を実装して `DataRepository.source` |
 
 `targetSdk` は 36 のままにしています。37 にすると、家の中のサーバーへつなぐのに別の実行時許可が必要になります。

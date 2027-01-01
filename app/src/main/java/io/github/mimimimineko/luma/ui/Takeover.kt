@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,19 +33,31 @@ import java.time.Duration
 
 private val night = Color(0xFF12303A)
 private val pale = Color(0xFFE6EFEE)
-private val orange = Color(0xFFFF6B1F)
-private val amber = Color(0xFFFFC928)
+internal val orange = Color(0xFFFF6B1F)
+internal val amber = Color(0xFFFFC928)
 
-private val noItem = Item("takeover", "takeover", 0, 0, 12, 8)
+internal val alertInk = Color(0xFF1F0A00)
 
-private fun plain(ink: Color, ground: Color) = Look(ground, listOf(Tone(ground, ink)), Fonts.barlow, Fonts.kaku, 0f)
+internal fun colorOf(severity: Severity) = if (severity == Severity.CRITICAL) orange else amber
+
+internal val noItem = Item("takeover", "takeover", 0, 0, 12, 8)
+
+internal fun plain(ink: Color, ground: Color) = Look(ground, listOf(Tone(ground, ink)), Fonts.barlow, Fonts.kaku, 0f)
+
+/** アラートを閉じるボタン。 */
+@Composable
+internal fun ItemScope.Confirm(onClick: () -> Unit) = Box(
+    Modifier.heightIn(min = 48.dp).border(3.dp, tone.ink).clickable(onClickLabel = "このアラートを閉じる", onClick = onClick)
+        .padding(horizontal = cell * 0.3f, vertical = cell * 0.1f),
+    Alignment.Center,
+) { Words("確認した", cell * 0.34f) }
 
 /** 異常が起きているあいだ画面の上側を覆う。時計は下に残す。 */
 @Composable
 fun Takeover(alerts: List<Alert>, data: BoardData, onAcknowledge: () -> Unit) {
     val main = alerts.first()
-    val fill = if (main.severity == Severity.CRITICAL) orange else amber
-    val ink = Color(0xFF1F0A00)
+    val fill = colorOf(main.severity)
+    val ink = alertInk
     BoxWithConstraints(Modifier.fillMaxSize().background(night)) {
         val portrait = maxHeight > maxWidth
         val cell = if (portrait) maxWidth / 6 else maxHeight / 8
@@ -64,10 +77,7 @@ fun Takeover(alerts: List<Alert>, data: BoardData, onAcknowledge: () -> Unit) {
                         if (main.detail.isNotEmpty()) upper.Words(main.detail, cell * 0.4f)
                         if (alerts.size > 1) upper.Words("ほかに${alerts.size - 1}件: ${alerts[1].title}", cell * 0.32f)
                     }
-                    Box(
-                        Modifier.border(3.dp, ink).clickable(onClickLabel = "このアラートを閉じる", onClick = onAcknowledge)
-                            .padding(horizontal = cell * 0.3f, vertical = cell * 0.18f),
-                    ) { upper.Words("確認した", cell * 0.34f) }
+                    upper.Confirm(onAcknowledge)
                 }
             }
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = cell * 0.5f), Arrangement.spacedBy(cell * 0.6f), Alignment.CenterVertically) {

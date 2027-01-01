@@ -45,7 +45,7 @@ class CertificateQuestionTest {
             rejected = mapOf(Source.ZABBIX to certificate),
         )
         compose.setContent {
-            AppChrome { SettingsScreen(app, LumaConfig(settings = settings), BoardData(ZonedDateTime.now(), settings, monitor = monitor)) {} }
+            AppChrome { SettingsScreen(app, LumaConfig(settings = settings), BoardData(ZonedDateTime.now(), settings, monitor = monitor), {}) {} }
         }
         compose.onNodeWithText("この証明書を信頼する").performScrollTo()
         compose.onRoot().captureRoboImage("build/screens/certificate.png")
