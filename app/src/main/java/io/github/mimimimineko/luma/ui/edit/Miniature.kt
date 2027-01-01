@@ -45,6 +45,7 @@ import io.github.mimimimineko.luma.ui.LoneTile
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.item.LocalStill
 import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import java.time.Clock
@@ -64,7 +65,7 @@ private fun Shrunk(full: DpSize, modifier: Modifier, data: BoardData, quiet: Boo
     // 見本がいくつも並ぶので、秒ごとには動かさない。
     val still = remember(data.now) { Clock.fixed(data.now.toInstant(), data.now.zone) }
     Box(Modifier.size(full.width * scale, full.height * scale).then(if (rounded) Modifier.clip(MaterialTheme.shapes.small) else Modifier).then(if (quiet) Modifier.clearAndSetSemantics {} else Modifier)) {
-        CompositionLocalProvider(LocalDensity provides Density(real.density * scale, 1f), LocalClock provides still) {
+        CompositionLocalProvider(LocalDensity provides Density(real.density * scale, 1f), LocalClock provides still, LocalStill provides true) {
             Box(Modifier.requiredSize(full).clipToBounds()) { content() }
         }
     }

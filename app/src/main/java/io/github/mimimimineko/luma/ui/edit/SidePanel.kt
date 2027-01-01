@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.LineFinder
+import io.github.mimimimineko.luma.data.StationOptions
 import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.FrameTemplate
 import io.github.mimimimineko.luma.model.Grid
@@ -63,6 +64,7 @@ import io.github.mimimimineko.luma.ui.motion.Motions
 import io.github.mimimimineko.luma.ui.settings.FrameLines
 import io.github.mimimimineko.luma.ui.settings.Note
 import io.github.mimimimineko.luma.ui.settings.SettingsPage
+import io.github.mimimimineko.luma.ui.settings.StationChooser
 import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.delay
 
@@ -272,9 +274,13 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
     if (kind.views.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("見せ方", style = MaterialTheme.typography.titleMedium)
         val shown = rememberShown(kind.views.size, kind.id)
+        // 置いたばかりの発車標には、まだ時刻表がない。見せ方の違いが分かるよう、見本の時刻で描く。
+        val sampled = kind.id == "station" && data.stations.tables[StationOptions.station(face.options).id]?.value == null
+        val seen = if (sampled) kind.examples.first().data(data, own) else data
+        if (sampled) Note("この一覧の時刻は見本です。")
         CardGrid(kind.views) { i, v, modifier ->
             MiniCard(v.label, v.id == view, { state.changeFace { it.copy(view = v.id) } }, modifier) {
-                if (i < shown) ItemMini(own.copy(view = v.id), state.screen, theme, data, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
+                if (i < shown) ItemMini(own.copy(view = v.id), state.screen, theme, seen, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
             }
         }
     }
@@ -294,6 +300,7 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
                 option.free?.let { hint -> TextOption(ItemOption.Text(option.key, hint), value.orEmpty().takeIf { v -> option.choices.none { it.first == v } }.orEmpty()) { if (it.isNotBlank()) set(option.key, it.trim()) } }
             }
             is ItemOption.Lines -> FrameLines(option.label, data.settings.trains, face.options, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
+            is ItemOption.Station -> StationChooser(option.label, face.options, data, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
             is ItemOption.Countdown -> CountdownForm(face.options, data.now.toLocalDate()) { options -> state.changeFace { it.copy(options = options) } }
         }
     }

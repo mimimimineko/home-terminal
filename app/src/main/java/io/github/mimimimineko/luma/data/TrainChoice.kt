@@ -23,7 +23,7 @@ object TrainOptions {
 }
 
 /** 会社ごとの路線の一覧を探す。1度読んだ一覧は覚えておく。 */
-class LineFinder(private val odpt: OdptTrains? = null, private val secrets: SecretStore? = null) {
+class LineFinder(private val odpt: OdptTrains? = null, private val secrets: SecretStore? = null, private val stations: OdptStations? = null) {
     private val found = mutableMapOf<TrainOperator, List<TrainLine>>()
 
     /** トークンがなくて一覧を読めない窓口。読めるなら null。 */
@@ -33,6 +33,9 @@ class LineFinder(private val odpt: OdptTrains? = null, private val secrets: Secr
     /** 読み込みを待たずに出せるもの。 */
     fun ready(operator: TrainOperator): List<TrainLine> =
         found[operator] ?: if (operator == TrainOperator.JR_EAST) OdptTrains.common else emptyList()
+
+    suspend fun stations(line: TrainLine): List<StationName> =
+        stations?.stations(line, TrainOperator.of(line.operator)?.desk?.secret?.let { secrets?.token(it) }).orEmpty()
 
     suspend fun lines(operator: TrainOperator): List<TrainLine> {
         found[operator]?.let { return it }

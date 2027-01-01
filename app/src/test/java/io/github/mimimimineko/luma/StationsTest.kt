@@ -1,0 +1,198 @@
+package io.github.mimimimineko.luma
+
+import io.github.mimimimineko.luma.data.DayTable
+import io.github.mimimimineko.luma.data.Departure
+import io.github.mimimimineko.luma.data.Feed
+import io.github.mimimimineko.luma.data.Http
+import io.github.mimimimineko.luma.data.OdptStations
+import io.github.mimimimineko.luma.data.Sign
+import io.github.mimimimineko.luma.data.SourceException
+import io.github.mimimimineko.luma.data.StationName
+import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.data.StationPick
+import io.github.mimimimineko.luma.data.StationTables
+import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainSpot
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.LumaConfig
+import io.github.mimimimineko.luma.model.Scene
+import io.github.mimimimineko.luma.model.Screen
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class StationsTest {
+    private val server = MockWebServer()
+
+    @Before
+    fun start() = server.start()
+
+    @After
+    fun stop() = server.close()
+
+    // ---------------- 時刻表から選ぶ ----------------
+
+    private val up = "odpt.RailDirection:Northbound"
+    private val down = "odpt.RailDirection:Southbound"
+    private val names = listOf("品川", "大井町", "大森", "蒲田", "大船").map { StationName(it, it) }
+    private fun train(time: String, id: String, last: Boolean = false) = Departure(OdptStations.minuteOf(time)!!, "普通", listOf(names.last()), id, last = last)
+    private fun table(calendar: String, vararg departures: Departure, days: Set<LocalDate> = emptySet()) = DayTable(down, calendar, days, null, departures.toList())
+    private fun tables(vararg all: DayTable) = StationTables(names[2], TrainLine.KEIHIN_TOHOKU, names, down, up, all.toList())
+    private val weekday = LocalDate.of(2027, 1, 5)
+    private val tokyo = ZoneId.of("Asia/Tokyo")
+
+    private fun sign(tables: StationTables, now: LocalDateTime, vararg spots: TrainSpot): Sign {
+        val instant = now.atZone(tokyo).toInstant()
+        return Sign.of(tables, down, if (spots.isEmpty()) null else Feed(spots.toList(), instant), now, instant)
+    }
+
+    private fun spot(id: String, from: String, to: String?, delay: Int = 0, until: LocalDateTime? = null) = TrainSpot(id, down, from, to, delay, 10, null, until?.atZone(tokyo)?.toInstant())
+
+    @Test
+    fun theNightBelongsToTheDayBefore() {
+        val all = tables(table("Weekday", train("23:50", "a"), train("00:30", "b", last = true), train("04:40", "c")), table("SaturdayHoliday", train("05:10", "h")))
+        val late = sign(all, weekday.plusDays(1).atTime(0, 10))
+        assertEquals("日付が変わっても、終電は前の日の続き", listOf("0:30"), late.rows.map { it.time })
+        assertTrue(late.rows.single().departure.last)
+        assertFalse(late.over)
+        // 金曜の終電のあとは、土曜の始発。
+        val over = sign(all, LocalDate.of(2027, 1, 9).atTime(0, 31))
+        assertTrue(over.over)
+        assertEquals(listOf("5:10"), over.rows.map { it.time })
+        assertEquals("土休日", over.calendar)
+    }
+
+    @Test
+    fun theDayDecidesTheTable() {
+        val special = LocalDate.of(2027, 1, 6)
+        val all = tables(table("Weekday", train("10:00", "w")), table("SaturdayHoliday", train("11:00", "h")), table("Specific.X", train("12:00", "s"), days = setOf(special)))
+        fun first(day: LocalDate) = all.on(day, down).single().departures.single().train
+        assertEquals("w", first(weekday))
+        assertEquals("土曜", "h", first(LocalDate.of(2027, 1, 9)))
+        assertEquals("祝日の月曜", "h", first(LocalDate.of(2027, 1, 11)))
+        assertEquals("日付の決まった時刻表", "s", first(special))
+        assertTrue(tables(table("Saturday", train("10:00", "x"))).on(weekday, down).isEmpty())
+    }
+
+    @Test
+    fun aLateTrainStaysUntilItLeaves() {
+        val all = tables(table("Weekday", train("10:00", "a"), train("10:06", "b")))
+        val at = weekday.atTime(10, 4)
+        assertEquals("時刻表だけなら、時刻を過ぎたら消える", listOf("10:06"), sign(all, at).rows.map { it.time })
+        val late = sign(all, at, spot("a", "大井町", "大森", 240))
+        assertEquals(listOf("10:00", "10:06"), late.rows.map { it.time })
+        assertEquals(4, late.rows.first().delay)
+        assertTrue(late.coming)
+        assertTrue(sign(all, at, spot("a", "大森", null, 240)).here)
+        val gone = sign(all, at, spot("a", "大森", "蒲田", 240))
+        assertEquals("もう出た", listOf("10:06"), gone.rows.map { it.time })
+        assertFalse(gone.coming)
+        // 位置のデータの期限が切れたら、時刻表の予定に戻る。
+        val old = sign(all, at, spot("a", "大井町", "大森", 240, until = at.minusMinutes(1)))
+        assertEquals(listOf("10:06"), old.rows.map { it.time })
+    }
+
+    @Test
+    fun theMapShowsTheTrainsBeforeThisStation() {
+        val all = tables(table("Weekday", train("10:00", "a"), train("10:06", "b")))
+        val map = sign(all, weekday.atTime(9, 55), spot("a", "大井町", "大森"), spot("b", "品川", null, 120), spot("z", "蒲田", "大船")).approach!!
+        assertEquals(listOf("品川", "大井町", "大森"), map.stations.map { it.name })
+        assertEquals(listOf(0f to 2, 1.5f to 0), map.trains.map { it.position to it.delay })
+        assertNull("位置が分からないとき", sign(all, weekday.atTime(9, 55)).approach)
+        // 環状線では、並びの端をまたいで手前の駅を探す。
+        val loop = listOf("A", "B", "C", "D", "A").map { StationName(it, it) }
+        assertEquals(listOf("C", "D"), StationTables(loop[0], TrainLine.KEIHIN_TOHOKU, loop, down, up, emptyList()).before(down, 2).map { it.name })
+        assertEquals(listOf("C", "B"), StationTables(loop[0], TrainLine.KEIHIN_TOHOKU, loop, down, up, emptyList()).before(up, 2).map { it.name })
+    }
+
+    // ---------------- 届いたデータを読む ----------------
+
+    private val omori = StationPick.OMORI
+    private fun station(id: String) = "odpt.Station:JR-East.KeihinTohokuNegishi.$id"
+
+    /** 種類ごとに決まった返事をする。一覧は、聞かれた名前のものだけを返す。 */
+    private fun serve(replies: Map<String, String>) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val kind = request.url.pathSegments.last()
+                val asked = request.url.queryParameter("owl:sameAs")?.split(',')
+                if (kind == "odpt:Station" && asked != null) {
+                    if (asked.size > 10) return MockResponse(code = 400, body = "too many OR condition")
+                    return MockResponse(body = asked.filter { "Unknown" !in it }.joinToString(",", "[", "]") { """{"owl:sameAs":"$it","dc:title":"${it.substringAfterLast('.')}駅","odpt:stationCode":"JK01"}""" })
+                }
+                return replies[kind]?.let { MockResponse(body = it) } ?: MockResponse(code = 404)
+            }
+        }
+    }
+
+    private val odpt by lazy { OdptStations(Http()) { server.url("/api/v4/").toString() } }
+
+    private val railway = """[{"owl:sameAs":"${omori.line.id}","odpt:lineCode":"JK","odpt:color":"#00A7E3","odpt:ascendingRailDirection":"$down","odpt:descendingRailDirection":"$up",
+        "odpt:stationOrder":[{"odpt:index":2,"odpt:station":"${station("Omori")}","odpt:stationTitle":{"ja":"大森"}},{"odpt:index":1,"odpt:station":"${station("Oimachi")}","odpt:stationTitle":{"ja":"大井町","en":"Oimachi"}}]}]"""
+
+    @Test
+    fun theTimetableIsRead() = runTest {
+        val ends = (1..12).map { station("End$it") } + station("UnknownPlace")
+        val rows = ends.mapIndexed { i, e -> """{"odpt:departureTime":"10:${10 + i}","odpt:destinationStation":["$e"],"odpt:trainType":"odpt.TrainType:JR-East.Local","odpt:train":"t$i"}""" } +
+            """{"odpt:departureTime":"00:31","odpt:destinationStation":["${ends[0]}"],"odpt:trainType":"odpt.TrainType:JR-East.Local","odpt:isLast":true}""" +
+            """{"odpt:arrivalTime":"00:40"}"""
+        serve(
+            mapOf(
+                "odpt:Railway" to railway, "odpt:TrainType" to """[{"owl:sameAs":"odpt.TrainType:JR-East.Local","dc:title":"普通"}]""",
+                "odpt:StationTimetable" to """[{"dc:date":"2026-07-17T11:00:00+09:00","odpt:railDirection":"$down","odpt:calendar":"odpt.Calendar:Weekday","odpt:stationTimetableObject":[${rows.joinToString(",")}]}]""",
+            ),
+        )
+        val tables = odpt.tables(omori, " key ")
+        assertEquals(listOf("大井町", "大森"), tables.order.map { it.name })
+        assertEquals("JK", tables.line.code)
+        val day = tables.tables.single()
+        assertEquals("Weekday", day.calendar)
+        assertEquals("終点に着くだけの列車は数えない", 14, day.departures.size)
+        assertEquals("普通", day.departures.first().type)
+        assertEquals("10件ずつに分けて聞いた名前", "End12駅", day.departures[11].to.single().name)
+        assertEquals("名前の分からない駅は、データの英字のまま", "Unknown Place", day.departures[12].to.single().name)
+        assertEquals(24 * 60 + 31, day.departures.last().minute)
+        assertNull("番線のデータはない", day.departures.first().platform)
+        assertEquals("key", server.takeRequest().url.queryParameter("acl:consumerKey"))
+    }
+
+    @Test
+    fun theTrainsAreRead() = runTest {
+        serve(mapOf("odpt:Train" to """[{"owl:sameAs":"t1","dc:date":"2027-01-05T10:00:00+09:00","dct:valid":"2027-01-05T10:05:00+09:00","odpt:railDirection":"$down","odpt:fromStation":"${station("Oimachi")}","odpt:toStation":null,"odpt:delay":120,"odpt:carComposition":10}]"""))
+        val train = odpt.spots(omori.line, "k").single()
+        assertEquals(120, train.delaySeconds)
+        assertEquals(10, train.cars)
+        assertNull(train.to)
+    }
+
+    @Test(expected = SourceException::class)
+    fun aStationWithoutATimetableIsAnError() = runTest {
+        serve(mapOf("odpt:Railway" to railway))
+        odpt.tables(omori, "k")
+    }
+
+    // ---------------- 設定 ----------------
+
+    @Test
+    fun omoriIsTheDefault() {
+        assertEquals("大森", StationOptions.station(emptyMap()).name)
+        assertEquals("読めない設定", "大森", StationOptions.station(mapOf(StationOptions.STATION to "{")).name)
+        val other = StationPick("x", "蒲田", omori.line)
+        assertEquals(other, StationOptions.station(mapOf(StationOptions.STATION to StationOptions.write(other))))
+        val board = Board("nature", listOf(Scene("day", "日中", 360, listOf(Screen("a", listOf(Item("i", "station", 0, 0, 6, 3)))))))
+        assertEquals(listOf(omori), LumaConfig(board = board).stations)
+    }
+}

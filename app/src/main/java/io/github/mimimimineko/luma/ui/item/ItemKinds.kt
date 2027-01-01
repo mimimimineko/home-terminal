@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import io.github.mimimimineko.luma.data.CountdownPlan
 import io.github.mimimimineko.luma.data.PhraseSize
 import io.github.mimimimineko.luma.data.RainWords
+import io.github.mimimimineko.luma.data.StationOptions
 import io.github.mimimimineko.luma.data.Topic
 import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.model.Item
@@ -37,6 +38,9 @@ sealed interface ItemOption {
 
     /** この枠に出す路線。 */
     data class Lines(override val key: String, override val label: String) : ItemOption
+
+    /** 発車標に出す駅と方面。 */
+    data class Station(override val key: String, override val label: String) : ItemOption
 
     /** カウントダウンする日の決め方。 */
     data class Countdown(override val key: String, override val label: String) : ItemOption
@@ -174,6 +178,23 @@ object ItemKinds {
             examples = Examples.trains,
             notableWhen = "遅れや運休などの知らせがあるときに出します",
             notable = { d, options -> d.trainWords(d.linesFor(options)).any { it.trouble } },
+        ),
+        ItemKind(
+            "station", "駅の発車標", "お出かけ", 6, 3,
+            listOf(
+                ItemView("platform", "ホームの発車標") { StationPlatform() },
+                ItemView("approach", "列車の位置つき") { StationApproach() },
+                ItemView("led", "電光掲示板") { StationLed() },
+                ItemView("table", "発車時刻の一覧") { StationTable() },
+                ItemView("next", "あと何分") { StationNext() },
+            ),
+            options = listOf(
+                ItemOption.Station(StationOptions.STATION, "駅と方面"),
+                ItemOption.Text(StationOptions.PLATFORM, "のりばの番号（データにない会社が多いので、手で入れます）", "1", setOf("platform", "approach", "led")),
+                ItemOption.Text(StationOptions.TOWARD, "方面のことば（空なら、時刻表の行き先から作ります）", "川崎・横浜方面"),
+                ItemOption.Choice(TrainOptions.SECONDS, "両方の方面を順に見せる間隔", listOf(5, 10, 20, 30, 60).map { "$it" to if (it == 60) "1分" else "${it}秒" }) { "10" },
+            ),
+            examples = Examples.stations,
         ),
         ItemKind(
             "phone", "スマホの目覚まし", "時刻と日付", 4, 2,

@@ -72,6 +72,16 @@ class TrainsTest {
         assertEquals("key", url.queryParameter("acl:consumerKey"))
     }
 
+    /** 東京メトロは、終電のあとに知らせが変わる（2027年1月2日に確認）。 */
+    @Test
+    fun theEndOfTheDayIsNotATrouble() = runTest {
+        val ginza = TrainLine("odpt.Railway:TokyoMetro.Ginza", "銀座線", "TokyoMetro")
+        reply("""[{"odpt:railway":"${ginza.id}","odpt:trainInformationText":{"ja":"ただいまの時間は運行を終了しております。"}}]""")
+        val status = odpt.status(TrainOperator.TOKYO_METRO, listOf(ginza), "k", now)[ginza.id]!!
+        assertEquals("運行終了", status.headline)
+        assertTrue(status.normal)
+    }
+
     @Test
     fun aMissingOrExpiredLineIsNotCalledNormal() = runTest {
         reply("""[{"odpt:railway":"${keihin.id}","dct:valid":"2027-01-05T06:00:00+09:00","odpt:trainInformationText":{"ja":"平常運転"}}]""")

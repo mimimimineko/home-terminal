@@ -1,0 +1,220 @@
+package io.github.mimimimineko.luma.data
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+
+/** 発車標に出す駅。[id] は公共交通オープンデータセンターの駅の名前。1つの駅でも路線ごとに違う。 */
+@Serializable
+data class StationPick(val id: String, val name: String, val line: TrainLine) {
+    companion object {
+        /** 本人の希望で、最初は大森駅。 */
+        val OMORI = StationPick("odpt.Station:JR-East.KeihinTohokuNegishi.Omori", "大森", TrainLine.KEIHIN_TOHOKU)
+    }
+}
+
+/** 発車標の枠ごとの設定を [io.github.mimimimineko.luma.model.Item.options] に読み書きする。 */
+object StationOptions {
+    const val STATION = "station"
+
+    /** 出す方面。[BOTH] か、進行方向の名前。 */
+    const val DIRECTION = "direction"
+    const val PLATFORM = "platform"
+    const val TOWARD = "toward"
+    const val BOTH = "both"
+
+    fun station(options: Map<String, String>): StationPick = options[STATION]?.let {
+        try {
+            LumaJson.decodeFromString<StationPick>(it)
+        } catch (e: SerializationException) {
+            // 読めないものは、選んでいないのと同じに扱う。
+            null
+        }
+    } ?: StationPick.OMORI
+
+    fun write(station: StationPick): String = LumaJson.encodeToString(station)
+}
+
+data class StationName(val id: String, val name: String, val code: String = "")
+
+/** 時刻表の1本。[minute] は、その日の0時からの分。夜中の0時台から2時台は前の日の続きなので、24時以降として数える。 */
+data class Departure(
+    val minute: Int,
+    val type: String,
+    val to: List<StationName>,
+    /** 列車の位置と突き合わせるための名前。出していない会社もある。 */
+    val train: String? = null,
+    val cars: Int? = null,
+    val platform: String? = null,
+    val last: Boolean = false,
+    val origin: Boolean = false,
+)
+
+/** ある方面の、ある曜日の時刻表。[days] は、決まった日だけの時刻表の日付。[made] はデータが作られた時刻。 */
+data class DayTable(val direction: String, val calendar: String, val days: Set<LocalDate>, val made: Instant?, val departures: List<Departure>)
+
+data class StationTables(
+    val station: StationName,
+    val line: TrainLine,
+    /** 路線の駅の並び。環状線では、同じ駅が2度出ることがある。 */
+    val order: List<StationName>,
+    /** [order] の順に進む方向と、逆の方向。 */
+    val ascending: String?,
+    val descending: String?,
+    val tables: List<DayTable>,
+) {
+    val directions: List<String> get() = tables.map { it.direction }.distinct().sortedBy { d -> if (d == descending) 0 else if (d == ascending) 1 else 2 }
+
+    /** その日に使う時刻表。日付が決まっているもの、曜日のものの順に探す。 */
+    fun on(date: LocalDate, direction: String): List<DayTable> {
+        val own = tables.filter { it.direction == direction }
+        own.filter { date in it.days }.ifEmpty { null }?.let { return it }
+        for (name in calendars(date)) own.filter { it.calendar == name }.ifEmpty { null }?.let { return it }
+        return emptyList()
+    }
+
+    /** 「蒲田・磯子・大船」のような、この方面の主な行き先。時刻表に出てくるものだけから選ぶ。 */
+    fun toward(direction: String): String {
+        LOOPS[direction.substringAfter(':')]?.let { return it }
+        val all = tables.filter { it.direction == direction }.flatMap { it.departures }.flatMap { it.to }
+        val count = all.groupingBy { it.name }.eachCount()
+        val names = count.entries.filter { it.value * 50 >= all.size }.sortedByDescending { it.value }.take(4).map { it.key }
+        val places = order.map { it.name }
+        val along = names.sortedBy { n -> places.indexOf(n).let { if (it < 0) Int.MAX_VALUE else if (direction == descending) places.size - it else it } }
+        return if (along.isEmpty()) "" else along.joinToString("・") + "方面"
+    }
+
+    /** この駅の手前の駅。遠い順。 */
+    fun before(direction: String, count: Int): List<StationName> {
+        val way = when (direction) {
+            ascending -> order
+            descending -> order.reversed()
+            else -> return emptyList()
+        }
+        val round = way.size > 2 && way.first().id == way.last().id
+        val path = if (round) way.drop(1) else way
+        // 2度出る駅では、手前の駅が多いほうを使う。
+        val at = path.indexOfLast { it.id == station.id }
+        if (at < 0) return emptyList()
+        return (count downTo 1).mapNotNull { back -> if (round) path[(at - back).mod(path.size)] else path.getOrNull(at - back) }
+    }
+
+    companion object {
+        /** 環状に走る電車には行き先がないので、回る向きで呼ぶ。 */
+        val LOOPS = mapOf("InnerLoop" to "内回り", "OuterLoop" to "外回り")
+
+        /** この日に当てはまる曜日の区分。細かいものから順に。 */
+        fun calendars(date: LocalDate): List<String> {
+            val day = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
+            val holiday = Holidays.name(date) != null
+            return when {
+                holiday || date.dayOfWeek == DayOfWeek.SUNDAY -> listOf("Holiday", "Sunday", "SaturdayHoliday")
+                date.dayOfWeek == DayOfWeek.SATURDAY -> listOf("Saturday", "SaturdayHoliday")
+                else -> listOf(day, "Weekday")
+            } + "Everyday"
+        }
+
+        fun label(calendar: String): String = when {
+            calendar == "Weekday" -> "平日"
+            calendar == "SaturdayHoliday" -> "土休日"
+            calendar == "Saturday" -> "土曜"
+            calendar == "Holiday" || calendar == "Sunday" -> "休日"
+            calendar.startsWith("Specific") -> "特別な日"
+            else -> ""
+        }
+    }
+}
+
+/** いま走っている列車。[from] を出て [to] に向かっている。[to] が null なら [from] の駅のあたりにいる。 */
+data class TrainSpot(
+    val train: String, val direction: String?, val from: String?, val to: String?,
+    val delaySeconds: Int?, val cars: Int?, val at: Instant?, val until: Instant?,
+)
+
+data class StationState(
+    val tables: Map<String, Feed<StationTables>> = emptyMap(),
+    /** 路線ごとの、走っている列車。位置を出していない会社の路線は入らない。 */
+    val spots: Map<String, Feed<List<TrainSpot>>> = emptyMap(),
+)
+
+/** 発車標の1行。[spot] があれば、時刻表だけでなく実際の動きも分かっている。 */
+data class SignRow(val departure: Departure, val date: LocalDate, val spot: TrainSpot?) {
+    val delay: Int get() = ((spot?.delaySeconds ?: 0) + 30) / 60
+    val scheduled: LocalDateTime get() = date.atStartOfDay().plusMinutes(departure.minute.toLong())
+    val expected: LocalDateTime get() = scheduled.plusMinutes(delay.toLong())
+    val cars: Int? get() = departure.cars ?: spot?.cars
+    val time: String get() = scheduled.let { "%d:%02d".format(it.hour, it.minute) }
+}
+
+/** 手前の駅からこの駅までの図。[position] は、手前の駅を 0 とした列車の場所で、駅と駅の間なら .5 が付く。 */
+data class Approach(val stations: List<StationName>, val trains: List<Mark>) {
+    data class Mark(val position: Float, val delay: Int)
+}
+
+/** ある方面の発車標に出すもののすべて。 */
+data class Sign(
+    val rows: List<SignRow>,
+    val calendar: String,
+    val made: Instant?,
+    /** 列車の位置の時刻。null なら、時刻表の予定しか分からない。 */
+    val seenAt: Instant?,
+    val approach: Approach?,
+    /** 次の電車が、手前の駅を出てこの駅に向かっている。 */
+    val coming: Boolean,
+    /** 次の電車が、この駅にいる。 */
+    val here: Boolean,
+    /** 今日の電車はもうなく、[rows] は次の日のもの。 */
+    val over: Boolean,
+) {
+    companion object {
+        /** 夜中の3時までは、前の日の時刻表が続く。 */
+        const val DAY_START = 3
+        const val WAY = 3
+
+        fun of(tables: StationTables, direction: String, spots: Feed<List<TrainSpot>>?, now: LocalDateTime, instant: Instant): Sign {
+            val today = now.minusHours(DAY_START.toLong()).toLocalDate()
+            val minute = now.truncatedTo(ChronoUnit.MINUTES)
+            val live = spots?.takeIf { !it.isStale(instant, SPOT_STALE) }?.value.orEmpty().filter { it.until?.isBefore(instant) != true }
+            val byTrain = live.associateBy { it.train }
+            val before = tables.before(direction, tables.order.size)
+            fun rows(date: LocalDate) = tables.on(date, direction).flatMap { it.departures }.sortedBy { it.minute }.map { d ->
+                val row = SignRow(d, date, null)
+                // 同じ番号の列車が朝と晩に走ることがあるので、時刻が近いときだけ同じ列車とみなす。
+                row.copy(spot = d.train?.let(byTrain::get)?.takeIf { ChronoUnit.MINUTES.between(row.scheduled, now) in -NEAR..NEAR })
+            }
+            val left = rows(today).filter { r ->
+                val from = r.spot?.from
+                // 位置が分かるなら、遅れの数字より、まだ手前にいるかどうかを信じる。
+                val waiting = from != null && (before.any { it.id == from } || from == tables.station.id && r.spot.to == null)
+                val gone = from != null && from == tables.station.id && r.spot.to != null
+                !gone && (waiting || !r.expected.isBefore(minute))
+            }.sortedBy { it.expected }
+            val shown = left.ifEmpty { rows(today.plusDays(1)) }
+            val table = tables.on(if (left.isEmpty()) today.plusDays(1) else today, direction)
+            val way = tables.before(direction, WAY)
+            val path = (way + tables.station).map { it.id }
+            val marks = live.filter { it.direction == direction }.mapNotNull { s ->
+                val at = path.indexOf(s.from)
+                if (at < 0 || at == path.lastIndex && s.to != null) return@mapNotNull null
+                Approach.Mark(if (s.to == null || s.to == s.from) at.toFloat() else at + 0.5f, ((s.delaySeconds ?: 0) + 30) / 60)
+            }
+            // 1本も届かないのは、走っていないのか、位置が出ていないのか区別できない。分からないものとして扱う。
+            val seen = if (live.isEmpty()) null else live.mapNotNull { it.at }.minOrNull() ?: spots?.updatedAt
+            val next = left.firstOrNull()?.spot
+            return Sign(
+                shown, StationTables.label(table.firstOrNull()?.calendar.orEmpty()), table.mapNotNull { it.made }.minOrNull(), seen,
+                if (way.isEmpty() || seen == null) null else Approach(way + tables.station, marks.sortedBy { it.position }),
+                coming = next != null && way.isNotEmpty() && next.from == way.last().id && next.to == tables.station.id,
+                here = next != null && next.from == tables.station.id && next.to == null,
+                over = left.isEmpty(),
+            )
+        }
+
+        private const val NEAR = 180L
+        val SPOT_STALE: java.time.Duration = java.time.Duration.ofMinutes(3)
+    }
+}

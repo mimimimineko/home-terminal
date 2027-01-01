@@ -48,7 +48,7 @@ internal fun LineChooser(finder: LineFinder, chosen: List<TrainLine>, saves: Int
     var operator by remember { mutableStateOf(chosen.lastOrNull()?.let { TrainOperator.of(it.operator) } ?: TrainOperator.TOEI) }
     var filter by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    Choice("会社", TrainOperator.entries.map { it to it.label }, operator) {
+    Choice("会社", TrainOperator.entries.filter { it.status != null }.map { it to it.label }, operator) {
         operator = it
         filter = ""
     }

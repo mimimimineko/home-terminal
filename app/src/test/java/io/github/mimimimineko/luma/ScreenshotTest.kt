@@ -46,6 +46,9 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Sky
 import io.github.mimimimineko.luma.data.TrainLevel
+import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.data.StationPick
+import io.github.mimimimineko.luma.data.StationState
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
@@ -70,6 +73,7 @@ import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.item.SampleStations
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
@@ -477,7 +481,7 @@ class ScreenshotTest {
 
     /** ひな形を、縮めた一覧にする。 */
     private fun templates(name: String, from: Int, theme: LumaTheme) {
-        val data = trains(Samples.data(sky = Sky.SUNNY, alerts = true), "大江戸線" to late, "新宿線" to fine)
+        val data = trains(Samples.data(sky = Sky.SUNNY, alerts = true), "大江戸線" to late, "新宿線" to fine).let { it.copy(stations = SampleStations.state(it.now)) }
         val screens = Templates.all.flatMap { it.screens }.drop(from).take(9)
         shoot(name, data) {
             Column { screens.chunked(3).forEach { row -> Row { for (s in row) ScreenMini(s, 0, theme, data, Modifier.weight(1f).padding(3.dp)) } } }
@@ -502,6 +506,56 @@ class ScreenshotTest {
     @Test fun viewsWeather() = views("views-weather", "weather", "world")
     @Test fun viewsRain() = views("views-rain", "rain", "sun")
     @Test fun viewsOuting() = views("views-outing", "outing", "text", "monitor")
+
+    // ---------------- 駅の発車標 ----------------
+
+    private fun signs(name: String, scene: SampleStations.Scene, theme: LumaTheme = StandardTheme, tone: Int = 0, sky: Sky = Sky.SUNNY) {
+        val data = trains(Samples.data(at(8, 43), sky)).let { it.copy(stations = SampleStations.state(it.now, scene)) }
+        val south = mapOf("direction" to "odpt.RailDirection:Southbound", "platform" to "1")
+        val items = listOf(
+            Item("a", "station", 0, 0, 6, 3, "platform", tone, options = south), Item("b", "station", 6, 0, 6, 3, "approach", tone, options = south),
+            Item("c", "station", 0, 3, 6, 3, "led", tone, options = south), Item("d", "station", 6, 3, 6, 5, "table", tone, options = south),
+            Item("e", "station", 0, 6, 3, 2, "next", tone, options = south), Item("f", "station", 3, 6, 3, 2, "platform", tone),
+        )
+        shoot(name, data) { ScreenView(items, theme, moodOf(Screen("x", items), 0, data), data) }
+    }
+
+    @Test fun stationOnTime() = signs("station-ontime", SampleStations.Scene.ONTIME)
+    @Test fun stationComing() = signs("station-coming", SampleStations.Scene.COMING, NatureTheme)
+    @Test fun stationLate() = signs("station-late", SampleStations.Scene.LATE)
+    @Test fun stationClear() = signs("station-clear", SampleStations.Scene.LATE, NatureTheme, Item.TONE_CLEAR)
+    @Test fun stationWhite() = signs("station-white", SampleStations.Scene.COMING, Themes.of("white"))
+    @Test fun stationPlanned() = signs("station-planned", SampleStations.Scene.PLANNED, Themes.of("black"))
+
+    /** 止まっているとき、終電のあと、トークンを入れていないとき。 */
+    @Test
+    fun stationTrouble() {
+        val stop = TrainStatus(false, "運転見合わせ", "強風の影響で、上下線で運転を見合わせています。", null)
+        val data = Samples.data(at(8, 43), Sky.SUNNY).let { it.copy(stations = SampleStations.state(it.now, SampleStations.Scene.PLANNED), trains = TrainState(mapOf(TrainLine.KEIHIN_TOHOKU.id to Feed(stop, it.now.toInstant())))) }
+        val none = mapOf("station" to StationOptions.write(StationPick("x", "渋谷", TrainLine("odpt.Railway:Tokyu.Toyoko", "東横線", "Tokyu"))))
+        val error = StationState(data.stations.tables + ("x" to Feed(error = "設定の「電車」で「チャレンジ2026のアクセストークン」を入れると出ます")))
+        val items = listOf("platform", "approach", "led", "next").mapIndexed { i, v -> Item(v, "station", i % 2 * 6, i / 2 * 3, 6, 3, v) } +
+            Item("none", "station", 0, 6, 6, 2, "platform", options = none) + Item("small", "station", 6, 6, 3, 1, "next", options = none) + Item("thin", "station", 9, 6, 3, 1, "platform")
+        shoot("station-trouble", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, data), data.copy(stations = error)) }
+    }
+
+    /** 電光掲示板の下の文は、少し待ってから左へ流れる。 */
+    @Test
+    fun stationLedScrolls() {
+        val data = Samples.data(at(8, 43), Sky.SUNNY).let { it.copy(stations = SampleStations.state(it.now)) }
+        val items = listOf(Item("a", "station", 0, 0, 12, 4, "led", options = mapOf("direction" to "odpt.RailDirection:Southbound")))
+        shoot("station-led-0", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, data), data) }
+        compose.mainClock.advanceTimeBy(6000)
+        compose.onRoot().captureRoboImage("build/screens/station-led-1.png")
+    }
+
+    /** 大きな枠では、両方の方面を上下に並べる。 */
+    @Test
+    fun stationBoth() {
+        val data = Samples.data(at(8, 43), Sky.SUNNY).let { it.copy(stations = SampleStations.state(it.now, SampleStations.Scene.COMING)) }
+        val items = listOf(Item("a", "station", 0, 0, 7, 8, "approach"), Item("b", "station", 7, 0, 5, 8, "led"))
+        shoot("station-both", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, data), data) }
+    }
 
     private fun scrollTo(text: String, all: Int = 0) {
         compose.mainClock.autoAdvance = true
@@ -551,6 +605,7 @@ class ScreenshotTest {
     @Test fun editorExamples() = edit("editor-examples") { press("雨の予報"); tap("ことば"); tap("例を見る"); scrollTo("いま降っていて、やむとき") }
     @Test fun editorCountdown() = edit("editor-countdown") { tap("＋ 画面"); tap("カウントダウン"); tap("給料日"); scrollTo("毎月の何日") }
     @Test fun editorTrain() = edit("edit-trains", "day-1", Samples.data(sky = Sky.SUNNY).let { d -> d.copy(trains = TrainState(mapOf(TrainLine.OPEN[0].id to late, TrainLine.OPEN[1].id to fine).mapValues { Feed(it.value.copy(at = d.now.minusMinutes(1).toInstant()), d.now.toInstant()) })) }) { press("電車の運行状況") }
+    @Test fun editorStation() = edit("editor-station") { tap("＋ 画面"); tap("駅の発車標"); scrollTo("駅を変える"); tap("駅を変える") }
     @Test fun editorPhrase() = edit("editor-phrase") { tap("＋ 画面"); tap("文字とことば"); tap("おまかせ・長い文") }
     @Test fun editorTurning() = edit("editor-turning") { press("いまの天気"); tap("動き"); tap("天気ひとまわり") }
 

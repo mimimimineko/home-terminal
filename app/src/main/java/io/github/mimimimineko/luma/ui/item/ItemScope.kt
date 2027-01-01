@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.em
 import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.MonitorState
+import io.github.mimimimineko.luma.data.StationState
 import io.github.mimimimineko.luma.data.SunTimes
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.Weather
@@ -48,6 +50,7 @@ data class BoardData(
     val trains: TrainState = TrainState(),
     /** つないだスマホ。つないでいなければ null。 */
     val phone: PhoneWords? = null,
+    val stations: StationState = StationState(),
 ) {
 
     val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)
@@ -59,6 +62,9 @@ data class BoardData(
 }
 
 /** 秒の表示や時計合わせに使う。テストでは止めた時計を渡す。 */
+/** 見本や配置の画面では true。流れる文字などの、止まらない動きを出さない。 */
+val LocalStill = staticCompositionLocalOf { false }
+
 val LocalClock = compositionLocalOf<Clock> { Clock.systemDefaultZone() }
 
 /** 1つの項目を描くときの材料。cell はマス1つの高さ。 */
