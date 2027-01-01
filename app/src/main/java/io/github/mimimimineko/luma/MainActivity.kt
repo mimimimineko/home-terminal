@@ -30,19 +30,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mimimimineko.luma.data.Feed
+import io.github.mimimimineko.luma.data.MonitorState
+import io.github.mimimimineko.luma.data.SourceStatus
 import io.github.mimimimineko.luma.display.DisplayState
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.ScreenOffService
 import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.model.Severity
+import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
 import io.github.mimimimineko.luma.ui.rememberMinute
+import io.github.mimimimineko.luma.ui.sampleAlert
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -96,6 +102,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val SETTING_MILLIS = 5 * 60_000L
+private const val TRIAL_MILLIS = 12_000L
 
 private enum class Place { HOME, EDIT, SETTINGS }
 
@@ -115,7 +122,8 @@ private fun Root(app: LumaApp) {
     var place by rememberSaveable { mutableStateOf(Place.HOME) }
     var editing by rememberSaveable { mutableStateOf("" to "") }
     val data = BoardData(now, loaded.settings, weather, monitor, trains, phone)
-    val takeover = monitor.alerts.filter { it.severity >= loaded.settings.takeoverFrom && it.id !in acknowledged }
+    val alerts = AlertPlan.of(monitor.alerts, loaded.settings, acknowledged)
+    var trial by remember { mutableStateOf<Severity?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
     LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
     BackHandler(place != Place.HOME) { place = Place.HOME }
@@ -125,9 +133,9 @@ private fun Root(app: LumaApp) {
             board = loaded.board,
             data = data,
             panel = display.panel,
-            takeover = takeover,
+            alerts = alerts,
             critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
-            onAcknowledge = { app.acknowledged.value += monitor.alerts.map { it.id } },
+            onAcknowledge = { app.acknowledged.value += alerts.shown.map { it.mark } },
             onEdit = { scene, screen ->
                 editing = scene to screen
                 place = Place.EDIT
@@ -142,11 +150,24 @@ private fun Root(app: LumaApp) {
             onChange = { board -> app.updateBoard { board } },
             onClose = { place = Place.HOME },
         )
-        Place.SETTINGS -> SettingsScreen(app, loaded, data, onClose = { place = Place.HOME })
+        Place.SETTINGS -> SettingsScreen(app, loaded, data, onTrial = { trial = it }, onClose = { place = Place.HOME })
+    }
+
+    // 設定で選んだ知らせ方を、見本のアラートで試す。設定は下に開いたままにしておく。
+    trial?.takeIf { place == Place.SETTINGS }?.let { severity ->
+        val end = { trial = null }
+        LaunchedEffect(severity) {
+            delay(TRIAL_MILLIS)
+            end()
+        }
+        BackHandler(onBack = end)
+        val sample = remember(severity) { sampleAlert(severity, now.toInstant()) }
+        val told = data.copy(monitor = MonitorState(mapOf(sample.source to Feed(SourceStatus(listOf(sample), null), sample.since))))
+        Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { _, _ -> end() }, end)
     }
 
     // 鳴っているあいだは何より前に出す。その前後の演出は、重大なアラートや設定の作業をふさがない。
-    val shown = morning?.takeIf { it is Morning.Ringing || (place == Place.HOME && takeover.isEmpty()) }
+    val shown = morning?.takeIf { it is Morning.Ringing || (place == Place.HOME && alerts.full.isEmpty()) }
     var last by remember { mutableStateOf(shown) }
     if (shown != null) last = shown
     AnimatedVisibility(shown != null, enter = fadeIn(tween(900)), exit = fadeOut(tween(900))) {

@@ -16,7 +16,11 @@ data class Settings(
     val zabbix: Server = Server(),
     val metrics: List<Metric> = emptyList(),
     val display: DisplaySettings = DisplaySettings(),
-    /** この重さ以上のアラートを画面いっぱいに出す。 */
+    /** 重大なアラートの知らせ方。 */
+    val criticalSign: AlertSign = AlertSign(AlertShape.FULL),
+    /** 警告の知らせ方。null なら、まだ選んでいない。 */
+    val warningSign: AlertSign? = null,
+    /** 0.3.0 までの「画面いっぱいに知らせる重さ」。[warningSign] を選ぶまでは、前の選び方を引き継ぐ。 */
     val takeoverFrom: Severity = Severity.CRITICAL,
     /** 先に見せる監視。null なら、どちらも同じに扱う。 */
     val monitorFirst: Source? = null,
@@ -27,7 +31,29 @@ data class Settings(
     /** 運行状況を出す路線。 */
     val trains: List<TrainLine> = listOf(TrainLine.KEIHIN_TOHOKU),
     val phone: PhoneSettings = PhoneSettings(),
-)
+) {
+    fun signOf(severity: Severity): AlertSign = when (severity) {
+        Severity.CRITICAL -> criticalSign
+        Severity.WARNING -> warningSign ?: AlertSign(if (takeoverFrom <= Severity.WARNING) AlertShape.FULL else AlertShape.NONE)
+        Severity.INFO -> AlertSign()
+    }
+
+    fun withSign(severity: Severity, sign: AlertSign): Settings = when (severity) {
+        Severity.CRITICAL -> copy(criticalSign = sign)
+        Severity.WARNING -> copy(warningSign = sign)
+        Severity.INFO -> this
+    }
+}
+
+/** アラートを出す形。全画面のほかは、いつもの画面を縮めて場所を空けるので、表示を隠さない。 */
+@Serializable
+enum class AlertShape(val label: String) { FULL("全画面"), FRAME("L字"), BANNER("バナー"), TICKER("テロップ"), NONE("出さない") }
+
+/** アラートの知らせ方。[blink] は画面のふちの点滅で、どの形とも組み合わせられる。 */
+@Serializable
+data class AlertSign(val shape: AlertShape = AlertShape.NONE, val blink: Boolean = false) {
+    val visible get() = shape != AlertShape.NONE || blink
+}
 
 /** つながりを画面の端に出すか。 */
 @Serializable

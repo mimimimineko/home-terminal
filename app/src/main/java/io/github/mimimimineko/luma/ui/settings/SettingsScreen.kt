@@ -52,6 +52,8 @@ import io.github.mimimimineko.luma.data.ServerCertificate
 import io.github.mimimimineko.luma.display.LightPolicy
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.WakePermission
+import io.github.mimimimineko.luma.model.AlertShape
+import io.github.mimimimineko.luma.model.AlertSign
 import io.github.mimimimineko.luma.model.ArtworkPace
 import io.github.mimimimineko.luma.model.DisplaySettings
 import io.github.mimimimineko.luma.model.LumaConfig
@@ -70,7 +72,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
+fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Severity) -> Unit, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth > 840.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp)) {
@@ -93,6 +95,8 @@ fun SettingsScreen(app: LumaApp, config: LumaConfig, data: BoardData, onClose: (
                 TrainSection(app, data)
                 HorizontalDivider()
                 MonitorSection(app, config, data)
+                HorizontalDivider()
+                AlertSection(app, config, onTrial)
             }
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(40.dp)) {
                 Section(Modifier.weight(1f), left)
@@ -303,10 +307,20 @@ private fun MonitorSection(app: LumaApp, config: LumaConfig, data: BoardData) {
         }
     }
     MetricForm(app, config)
-    Choice("画面いっぱいに知らせる重さ", listOf(Severity.WARNING to "警告から", Severity.CRITICAL to "重大だけ"), config.settings.takeoverFrom) { v ->
-        app.updateSettings { it.copy(takeoverFrom = v) }
-    }
     Choice("確かめる間隔", listOf(30 to "30秒", 60 to "1分", 300 to "5分"), config.settings.pollSeconds) { v -> app.updateSettings { it.copy(pollSeconds = v) } }
+}
+
+@Composable
+private fun AlertSection(app: LumaApp, config: LumaConfig, onTrial: (Severity) -> Unit) {
+    Title("アラートの知らせ方")
+    Note("L字、バナー、テロップは、いつもの画面を少し縮めて出します。点滅は画面のふちが光り、どの形とも組み合わせられます。")
+    for (severity in listOf(Severity.CRITICAL, Severity.WARNING)) key(severity) {
+        val sign = config.settings.signOf(severity)
+        fun change(f: (AlertSign) -> AlertSign) = app.updateSettings { it.withSign(severity, f(it.signOf(severity))) }
+        Choice("${severity.label}のアラート", AlertShape.entries.map { it to it.label }, sign.shape) { v -> change { it.copy(shape = v) } }
+        Toggle("${severity.label}で画面のふちを点滅させる", sign.blink) { v -> change { it.copy(blink = v) } }
+        OutlinedButton({ onTrial(severity) }, enabled = sign.visible) { Text("${severity.label}を試しに出す") }
+    }
 }
 
 @Composable

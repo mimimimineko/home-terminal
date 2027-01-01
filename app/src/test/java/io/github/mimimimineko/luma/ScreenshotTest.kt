@@ -36,10 +36,13 @@ import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.link.NextAlarm
 import io.github.mimimimineko.luma.link.PhoneRing
 import io.github.mimimimineko.luma.link.PhoneWords
+import io.github.mimimimineko.luma.model.AlertShape
+import io.github.mimimimineko.luma.model.AlertSign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Defaults
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.item.BoardData
@@ -88,7 +91,7 @@ class ScreenshotTest {
     private fun home(name: String, data: BoardData, theme: String = "standard", panel: Panel = Panel.ON, day: String? = null, takeover: Boolean = false) {
         val board = Board(theme).let { b -> if (day == null) b else b.updateScene("day") { s -> s.copy(screens = s.screens.filter { it.id == day }) } }
         shoot(name, data) {
-            Home(board, data, panel, if (takeover) data.monitor.alerts else emptyList(), data.monitor.alerts, {}, { _, _ -> }, {})
+            Home(board, data, panel, if (takeover) AlertPlan.of(data.monitor.alerts, data.settings) else AlertPlan(), data.monitor.alerts, {}, { _, _ -> }, {})
         }
     }
 
@@ -109,6 +112,37 @@ class ScreenshotTest {
     @Test fun natureDashboard() = home("nature-dashboard", Samples.data(sky = Sky.SNOW), "nature", day = "day-2")
     @Test fun takeover() = home("takeover", Samples.data(alerts = true), takeover = true)
     @Test fun nightAlert() = home("night-alert", Samples.data(at(2, 14), alerts = true), panel = Panel.NIGHT_ALERT)
+
+    /** いつもの画面に、アラートを添える形。 */
+    private fun sign(name: String, shape: AlertShape, blink: Boolean = false, theme: String = "nature") {
+        val sign = AlertSign(shape, blink)
+        val data = Samples.data(sky = Sky.SUNNY, alerts = true).let { it.copy(settings = it.settings.copy(criticalSign = sign, warningSign = sign)) }
+        home(name, data, theme, takeover = true)
+        // テロップが流れてくるまで進める。
+        repeat(if (shape == AlertShape.TICKER) 160 else 1) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    @Test fun alertFrame() = sign("alert-frame", AlertShape.FRAME)
+    @Test fun alertBanner() = sign("alert-banner", AlertShape.BANNER, theme = "standard")
+    @Test fun alertTicker() = sign("alert-ticker", AlertShape.TICKER)
+    @Test fun alertFullBlink() = sign("alert-full-blink", AlertShape.FULL, blink = true)
+    @Test fun alertBlink() = sign("alert-blink", AlertShape.NONE, blink = true)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun alertFramePhone() = sign("alert-frame-phone", AlertShape.FRAME)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun alertBannerPhone() = sign("alert-banner-phone", AlertShape.BANNER)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun alertTickerPhone() = sign("alert-ticker-phone", AlertShape.TICKER)
 
     @Test
     fun editor() = Samples.data(sky = Sky.SUNNY).let { shoot("editor", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) } }

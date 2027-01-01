@@ -1,6 +1,5 @@
 package io.github.mimimimineko.luma.ui.morning
 
-import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
+import io.github.mimimimineko.luma.ui.rememberMotionAllowed
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -52,10 +51,9 @@ enum class Scene {
 /** [moving] が false なら止まった絵。 */
 @Composable
 fun SceneView(scene: Scene, modifier: Modifier = Modifier, moving: Boolean = true) {
-    val context = LocalContext.current
     var t by remember { mutableFloatStateOf(4.2f) }
     // 端末の設定で動きを止めている人には、止まった絵を出す。
-    val move = moving && remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+    val move = moving && rememberMotionAllowed()
     if (move) LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
         while (true) withFrameNanos { t = 4.2f + (it - start) / 1e9f }

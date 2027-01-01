@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
+import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.KeystoreSecretStore
@@ -53,7 +54,7 @@ open class LumaApp : Application() {
     }
     val display by lazy { DisplayController(this, scope, settings, link.glow) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
 
-    /** 「確認した」アラート。同じアラートで何度も画面をふさがない。 */
+    /** 「確認した」アラートの目印（[Alert.mark]）。同じアラートで何度も画面をふさがない。 */
     val acknowledged = MutableStateFlow(emptySet<String>())
 
     private var started = false
@@ -85,7 +86,7 @@ open class LumaApp : Application() {
                 val critical = state.alerts.filter { it.severity == Severity.CRITICAL }.map { it.id }.toSet()
                 if ((critical - known).isNotEmpty()) display.criticalAlert()
                 known = critical
-                acknowledged.value = acknowledged.value.intersect(state.alerts.map { it.id }.toSet())
+                acknowledged.value = acknowledged.value.intersect(state.alerts.map { it.mark }.toSet())
             }
         }
     }
