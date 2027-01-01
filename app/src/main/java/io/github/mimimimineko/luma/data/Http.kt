@@ -17,8 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** 画面にそのまま出せる日本語の理由を持つ失敗。[certificate] は、確認できずに断った証明書。 */
-class SourceException(message: String, cause: Throwable? = null, val certificate: ServerCertificate? = null) : IOException(message, cause)
+/** 画面にそのまま出せる日本語の理由を持つ失敗。[certificate] は、確認できずに断った証明書。[code] は、サーバーが返した番号。 */
+class SourceException(message: String, cause: Throwable? = null, val certificate: ServerCertificate? = null, val code: Int? = null) : IOException(message, cause)
 
 val LumaJson = Json {
     ignoreUnknownKeys = true
@@ -61,6 +61,7 @@ class Http(
                             429 -> "アクセスが多すぎて断られました（429）"
                             else -> "サーバーがエラーを返しました（${response.code}）"
                         },
+                        code = response.code,
                     )
                 }
                 response.body.string()

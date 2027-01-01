@@ -22,8 +22,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.LumaApp
+import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.TrainDesk
@@ -57,17 +61,18 @@ import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.launch
 
 /** 設定のページ。したいことごとに分け、左の一覧でいまの値まで見えるようにする。 */
-enum class SettingsPage(val label: String, val group: String) {
-    BOARD("画面と配置", "見た目"),
-    LIGHT("明るさと消灯", "見た目"),
-    WEATHER("天気と地域", "出す情報"),
-    TRAIN("電車", "出す情報"),
-    MONITOR("サーバーの監視", "出す情報"),
-    PHONE("スマホの目覚まし", "出す情報"),
-    ALERT("アラートの知らせ方", "出す情報"),
-    CONNECT("接続の確認", "端末とつながり"),
-    DEVICE("つけっぱなしの備え", "端末とつながり"),
-    ABOUT("このアプリについて", "端末とつながり"),
+enum class SettingsPage(val label: String, val group: String, /** 探すときの手がかり。 */ val words: List<String>) {
+    BOARD("画面と配置", "見た目", listOf("配置", "テーマ", "白黒", "自然の風景", "時間帯", "朝昼夜", "ひな形", "絵柄", "書体")),
+    EXAMPLE("表示の例", "見た目", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
+    LIGHT("明るさと消灯", "見た目", listOf("輝度", "照度センサー", "暗い", "画面を消す", "焼き付き")),
+    WEATHER("天気と地域", "出す情報", listOf("場所", "市区町村", "予報", "日の出")),
+    TRAIN("電車", "出す情報", listOf("路線", "路線記号", "札の形", "路線カラー", "トークン", "都営", "運行状況")),
+    MONITOR("サーバーの監視", "出す情報", listOf("Zabbix", "Grafana", "証明書", "グラフ", "トークン", "URL")),
+    PHONE("スマホの目覚まし", "出す情報", listOf("WakeClock", "アラーム", "朝焼け", "音量", "スヌーズ")),
+    ALERT("アラートの知らせ方", "出す情報", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
+    CONNECT("接続の確認", "端末とつながり", listOf("通信", "つながらない", "更新")),
+    DEVICE("つけっぱなしの備え", "端末とつながり", listOf("再起動", "自動で開く", "許可", "電池", "充電")),
+    ABOUT("このアプリについて", "端末とつながり", listOf("版", "バージョン", "問い合わせ", "出典", "ライセンス")),
 }
 
 /** 一覧に添える、いまの値。[trouble] なら直すところがある。 */
@@ -77,6 +82,7 @@ private fun summary(page: SettingsPage, config: LumaConfig, data: BoardData, ove
     val s = config.settings
     return when (page) {
         SettingsPage.BOARD -> Summary(Themes.of(config.board.theme).label + if (config.board.split) "、時間帯で分ける" else "、1日中同じ配置")
+        SettingsPage.EXAMPLE -> Summary("傘がいるとき、遅れているときなど")
         SettingsPage.LIGHT -> Summary(
             listOf(
                 if (s.display.autoBrightness) "明るさは自動" else "明るさは固定",
@@ -94,7 +100,7 @@ private fun summary(page: SettingsPage, config: LumaConfig, data: BoardData, ove
             data.monitor.sources.values.any { it.error != null },
         )
         SettingsPage.PHONE -> data.phone?.let { Summary("${s.phone.name}、${it.short}", it.trouble) } ?: Summary("つないでいません")
-        SettingsPage.ALERT -> Summary("重大は${s.signOf(Severity.CRITICAL).shape.label}、警告は${s.signOf(Severity.WARNING).shape.label}")
+        SettingsPage.ALERT -> Summary("監視の重大は${s.signOf(Severity.CRITICAL).shape.label}、運休は${s.trainAlerts.stop.shape.label}")
         SettingsPage.CONNECT -> links(config, data).count { it.feeds.any { f -> f.error != null } }.let { Summary(if (it == 0) "まとめて確かめられます" else "${it}つがつながりません", it > 0) }
         SettingsPage.DEVICE -> if (s.startOnBoot && !overlay) Summary("自動で開く許可がありません", true) else Summary(if (s.startOnBoot) "再起動後に自動で開く" else "自動では開かない")
         SettingsPage.ABOUT -> Summary("Luma $version")
@@ -107,7 +113,7 @@ fun SettingsScreen(
     app: LumaApp,
     config: LumaConfig,
     data: BoardData,
-    onTrial: (Severity) -> Unit,
+    onTrial: (Alert) -> Unit,
     onClose: () -> Unit,
     onEdit: () -> Unit,
     page: SettingsPage?,
@@ -122,9 +128,18 @@ fun SettingsScreen(
         val wide = maxWidth > 700.dp
         val open = page ?: if (wide) SettingsPage.BOARD else null
         BackHandler(!wide && page != null) { onPage(null) }
+        var search by rememberSaveable { mutableStateOf("") }
         val menu = @Composable { modifier: Modifier ->
             Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), Arrangement.spacedBy(2.dp)) {
-                for ((group, pages) in SettingsPage.entries.groupBy { it.group }) {
+                OutlinedTextField(
+                    search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("設定を探す") }, singleLine = true,
+                    trailingIcon = if (search.isEmpty()) null else { { TextButton({ search = "" }) { Text("消す") } } },
+                )
+                val found = search.trim().let { word -> if (word.isEmpty()) null else SettingsPage.entries.associateWith { p -> (listOf(p.label) + p.words).filter { it.contains(word, ignoreCase = true) } }.filterValues { it.isNotEmpty() } }
+                if (found != null) {
+                    for ((p, words) in found) MenuRow(p, Summary(words.filter { it != p.label }.joinToString("、").ifEmpty { summary(p, config, data, overlay, version).words }), wide && p == open) { onPage(p) }
+                    if (found.isEmpty()) Text("見つかりません。ほかのことばで探してください", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                } else for ((group, pages) in SettingsPage.entries.groupBy { it.group }) {
                     Text(group, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for (p in pages) MenuRow(p, summary(p, config, data, overlay, version), wide && p == open) { onPage(p) }
                 }
@@ -174,14 +189,15 @@ private fun MenuRow(page: SettingsPage, summary: Summary, selected: Boolean, onC
 }
 
 @Composable
-private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Severity) -> Unit, onEdit: () -> Unit, onPage: (SettingsPage?) -> Unit) = when (page) {
+private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Alert) -> Unit, onEdit: () -> Unit, onPage: (SettingsPage?) -> Unit) = when (page) {
     SettingsPage.BOARD -> BoardSection(app, config, data, onEdit)
+    SettingsPage.EXAMPLE -> ExampleSection(config, data)
     SettingsPage.LIGHT -> LightSection(app, config.settings.display)
     SettingsPage.WEATHER -> WeatherSection(app, data)
-    SettingsPage.TRAIN -> TrainSection(app, data)
+    SettingsPage.TRAIN -> TrainSection(app, data) { onPage(SettingsPage.ALERT) }
     SettingsPage.MONITOR -> MonitorSection(app, config, data)
     SettingsPage.PHONE -> PhoneSection(app, config.settings.phone, data)
-    SettingsPage.ALERT -> AlertSection(app, config, onTrial)
+    SettingsPage.ALERT -> AlertSection(app, config, data, onTrial)
     SettingsPage.CONNECT -> ConnectionSection(app, config, data, onPage)
     SettingsPage.DEVICE -> DeviceSection(app, config)
     SettingsPage.ABOUT -> AboutSection()

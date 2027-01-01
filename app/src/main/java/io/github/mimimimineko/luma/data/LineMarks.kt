@@ -41,8 +41,11 @@ object LineMarks {
             *listOf("Keio", "KeioNew", "Sagamihara", "Keibajo", "Dobutsuen", "Takao").map { Triple(it, "KO", "#D5007F") }.toTypedArray(),
         ) + group(
             "Seibu",
-            Triple("Ikebukuro", "SI", "#EF7A00"), Triple("Shinjuku", "SS", "#00A6BF"),
-        )
+            Triple("Ikebukuro", "SI", "#EF7A00"), Triple("Toshima", "SI", "#EF7A00"), Triple("SeibuYurakucho", "SI", "#EF7A00"), Triple("Sayama", "SI", "#EF7A00"),
+            Triple("Shinjuku", "SS", "#00A6BF"), Triple("Haijima", "SS", "#00A6BF"),
+            // 色は、届いた一覧のものを使う。
+            Triple("Kokubunji", "SK", ""), Triple("SeibuEn", "SK", ""), Triple("Tamako", "ST", ""), Triple("Tamagawa", "SW", ""), Triple("Yamaguchi", "SY", ""),
+        ) + group("TWR", Triple("Rinkai", "R", "#00418E"))
 
     fun of(id: String): Mark? = known[id]
 }

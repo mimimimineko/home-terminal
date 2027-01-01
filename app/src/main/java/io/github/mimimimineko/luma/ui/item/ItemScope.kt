@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +67,11 @@ class ItemScope(val data: BoardData, val item: Item, val look: Look, val tone: T
     val small: Dp get() = cell * 0.27f
     val normal: Dp get() = cell * 0.34f
     val roomy: Boolean get() = item.h >= 2
+
+    /** [Tone.ink] で塗ったところに置く文字の色。 */
+    val reverse: Color get() = if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else tone.halo ?: look.ground
+
+    fun option(key: String): String = item.options[key].orEmpty()
 }
 
 @Composable
@@ -113,6 +119,18 @@ fun ItemScope.Big(
         text, modifier.fillMaxWidth(), style = style,
         maxLines = 1, softWrap = false,
         autoSize = SteadySize(top * 0.03f, top, 160, rememberWidest(fit, style)),
+    )
+}
+
+/** 枠いっぱいに折り返して出す文。長さに合わせて、全部が入る大きさにする。 */
+@Composable
+fun ItemScope.Prose(text: String, modifier: Modifier = Modifier, max: Dp = cell * 0.8f) {
+    val top = max.text()
+    BasicText(
+        text, modifier.fillMaxWidth(),
+        // 語の途中で折り返すと読みにくいので、文節で折り返せる端末ではそうする。
+        style = style(tone.ink, bold = true, TextAlign.Start, numbers = false, lineHeight = 1.4f).copy(lineBreak = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)),
+        overflow = TextOverflow.Ellipsis, autoSize = SteadySize(top * 0.15f, top, 40, 0f),
     )
 }
 

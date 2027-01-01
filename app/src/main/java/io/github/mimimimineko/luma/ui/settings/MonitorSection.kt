@@ -20,8 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.LumaApp
+import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.ServerCertificate
+import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.AlertSign
 import io.github.mimimimineko.luma.model.LumaConfig
@@ -29,7 +31,12 @@ import io.github.mimimimineko.luma.model.Metric
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
+import io.github.mimimimineko.luma.model.TrainAlerts
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.trainAlerts
+import io.github.mimimimineko.luma.ui.sampleAlert
+import io.github.mimimimineko.luma.ui.sampleTrain
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
@@ -163,16 +170,44 @@ private fun MetricForm(app: LumaApp, config: LumaConfig) {
     }
 }
 
+/** アラートごとの知らせ方。サーバーの監視と電車で、形を別々に選べる。 */
 @Composable
-internal fun AlertSection(app: LumaApp, config: LumaConfig, onTrial: (Severity) -> Unit) {
+internal fun AlertSection(app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Alert) -> Unit) {
     Note("L字、バナー、テロップは、いつもの画面を少し縮めて出します。点滅は画面のふちが光り、どの形とも組み合わせられます。")
-    for (severity in listOf(Severity.CRITICAL, Severity.WARNING)) key(severity) {
-        val sign = config.settings.signOf(severity)
-        fun change(f: (AlertSign) -> AlertSign) = app.updateSettings { it.withSign(severity, f(it.signOf(severity))) }
-        Card("${severity.label}のアラート") {
-        Choice("出し方", AlertShape.entries.map { it to it.label }, sign.shape) { v -> change { it.copy(shape = v) } }
-        Toggle("${severity.label}で画面のふちを点滅させる", sign.blink) { v -> change { it.copy(blink = v) } }
-        OutlinedButton({ onTrial(severity) }, enabled = sign.visible) { Text("${severity.label}を試しに出す") }
+    val now = { Instant.now() }
+    for (severity in listOf(Severity.CRITICAL, Severity.WARNING)) SignCard("監視", severity.label, null, config.settings.signOf(severity), { onTrial(sampleAlert(severity, now())) }) { sign ->
+        app.updateSettings { it.withSign(severity, sign) }
+    }
+    val trains = config.settings.trainAlerts
+    fun change(f: (TrainAlerts) -> TrainAlerts) = app.updateSettings { it.copy(trainAlerts = f(it.trainAlerts)) }
+    for (level in TrainLevel.entries.reversed()) SignCard(
+        "電車", level.label, if (level == TrainLevel.NOTICE) "遅れや運休とは読み取れない、そのほかの知らせです。" else null, trains.signOf(level), { onTrial(sampleTrain(level, now())) },
+    ) { sign -> change { it.withSign(level, sign) } }
+    Card("電車を知らせるとき") {
+        Toggle("決めた時間だけ知らせる", trains.timed) { v -> change { it.copy(timed = v) } }
+        if (trains.timed) {
+            TimeRow("始まり", trains.fromMinute) { v -> change { it.copy(fromMinute = v) } }
+            TimeRow("終わり", trains.untilMinute) { v -> change { it.copy(untilMinute = v) } }
         }
+        Toggle("平日だけ知らせる（土日と祝日は出さない）", trains.workdaysOnly) { v -> change { it.copy(workdaysOnly = v) } }
+        Note("消灯しているあいだは、電車の知らせで画面を点けません。")
+    }
+    val lines = config.trainLines
+    Card("知らせる路線") {
+        if (lines.isEmpty()) Note("まだ路線がありません。「電車」で足すと、ここで選べます。") else {
+            Choices("押すと、知らせるかどうかが変わります", lines.map { it.id to it.name }, lines.map { it.id }.toSet() - trains.muted) { on -> change { it.copy(muted = lines.map { l -> l.id }.toSet() - on) } }
+            val told = data.trainAlerts(lines)
+            Note(if (told.isEmpty()) "いま知らせることはありません。" else told.joinToString("\n", "いま知らせること\n") { it.title })
+        }
+    }
+}
+
+@Composable
+private fun SignCard(group: String, name: String, note: String?, sign: AlertSign, onTrial: () -> Unit, onChange: (AlertSign) -> Unit) = key(group, name) {
+    Card("$group: $name") {
+        if (note != null) Note(note)
+        Choice("出し方", AlertShape.entries.map { it to it.label }, sign.shape) { onChange(sign.copy(shape = it)) }
+        Toggle("${name}で画面のふちを点滅させる", sign.blink) { onChange(sign.copy(blink = it)) }
+        OutlinedButton(onTrial, enabled = sign.visible) { Text("${name}を試しに出す") }
     }
 }

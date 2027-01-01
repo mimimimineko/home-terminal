@@ -25,12 +25,18 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Sky
+import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
@@ -46,9 +52,12 @@ import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Defaults
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.edit.ScreenMini
+import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.LocalClock
@@ -214,11 +223,13 @@ class ScreenshotTest {
     @Test fun flowNature() = flow("nature", NatureTheme, Sky.SUNNY)
     @Test fun flowStandard() = flow("standard", StandardTheme, Sky.CLOUDY)
 
+    private val turningItems = Templates.all.first { it.name == "枠の中が入れ替わる" }.screens.single().items
+
     /** 枠の中身だけが、時間で入れ替わる。 */
     @Test
     fun framesTurnInPlace() {
         val data = Samples.data(sky = Sky.SUNNY)
-        val screen = Screen("t", Defaults.templates.first { it.first == "枠の中が入れ替わる" }.second.map { it.copy(turnMotion = "slide") })
+        val screen = Screen("t", turningItems.map { it.copy(turnMotion = "slide") })
         var now by mutableStateOf(data.now.toInstant())
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -246,7 +257,7 @@ class ScreenshotTest {
 
     @Test
     fun editorFrame() = Samples.data(sky = Sky.SUNNY).let {
-        val board = Board("nature").updateScreen("day", "day-2") { s -> s.copy(items = Defaults.templates.first { t -> t.first == "枠の中が入れ替わる" }.second) }
+        val board = Board("nature").updateScreen("day", "day-2") { s -> s.copy(items = turningItems) }
         shoot("editor-frame", it) { EditorScreen(board, it, "day", "day-2", {}, {}) }
         compose.onNodeWithContentDescription("いまの天気、ほか3つ").performClick()
         compose.mainClock.advanceTimeBy(500)
@@ -412,7 +423,7 @@ class ScreenshotTest {
     @Test
     fun lineBadges() {
         val lines = listOf(
-            "JR-East.Keiyo", "JR-East.Yamanote", "JR-East.ChuoSobuLocal", "TokyoMetro.Ginza", "Toei.Oedo", "Keikyu.Main", "Tokyu.Toyoko", "Tokyu.Setagaya", "Keio.Keio", "Seibu.Ikebukuro",
+            "JR-East.Keiyo", "JR-East.Yamanote", "JR-East.ChuoSobuLocal", "TokyoMetro.Ginza", "Toei.Oedo", "Keikyu.Main", "Tokyu.Toyoko", "Tokyu.Setagaya", "Keio.Keio", "Seibu.Ikebukuro", "Seibu.Shinjuku", "TWR.Rinkai",
         ).map { TrainLine("odpt.Railway:$it", it.substringAfter('.'), it.substringBefore('.')) }
         compose.setContent {
             Column {
@@ -452,4 +463,103 @@ class ScreenshotTest {
         }
         compose.onRoot().captureRoboImage("build/screens/landscapes.png")
     }
+
+    // ---------------- ひな形と、表示の選び方 ----------------
+
+    /** ひな形を、縮めた一覧にする。 */
+    private fun templates(name: String, from: Int, theme: LumaTheme) {
+        val data = trains(Samples.data(sky = Sky.SUNNY, alerts = true), "大江戸線" to late, "新宿線" to fine)
+        val screens = Templates.all.flatMap { it.screens }.drop(from).take(9)
+        shoot(name, data) {
+            Column { screens.chunked(3).forEach { row -> Row { for (s in row) ScreenMini(s, 0, theme, data, Modifier.weight(1f).padding(3.dp)) } } }
+        }
+    }
+
+    @Test fun templatesA() = templates("templates-a", 0, NatureTheme)
+    @Test fun templatesB() = templates("templates-b", 9, StandardTheme)
+    @Test fun templatesC() = templates("templates-c", 18, NatureTheme)
+    @Test fun templatesD() = templates("templates-d", 27, StandardTheme)
+
+    /** 項目1つの見せ方を、ぜんぶ並べる。 */
+    private fun views(name: String, vararg kinds: String) {
+        val data = trains(Samples.data(sky = Sky.SUNNY), "大江戸線" to late)
+        val items = kinds.flatMap { id -> ItemKinds.of(id)!!.let { k -> k.views.map { Item("${k.id}-${it.id}", k.id, 0, 0, 4, 2, it.id) } } }
+        shoot(name, data) {
+            ScreenView(items.take(12).mapIndexed { i, item -> item.copy(x = i % 3 * 4, y = i / 3 * 2) }, StandardTheme, moodOf(Screen("x", items), 0, data), data)
+        }
+    }
+
+    @Test fun viewsDate() = views("views-date", "date", "countdown")
+    @Test fun viewsWeather() = views("views-weather", "weather", "world")
+    @Test fun viewsRain() = views("views-rain", "rain", "sun")
+    @Test fun viewsOuting() = views("views-outing", "outing", "text", "monitor")
+
+    private fun scrollTo(text: String, all: Int = 0) {
+        compose.mainClock.autoAdvance = true
+        compose.onAllNodesWithText(text)[all].performScrollTo()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+    }
+
+    private fun tap(text: String, all: Int = 0) {
+        val node = compose.onAllNodesWithText(text)[all]
+        if (compose.onAllNodes(hasText(text) and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) scrollTo(text, all)
+        node.performClick()
+        repeat(40) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    private fun edit(name: String, screen: String = "day-2", data: BoardData = Samples.data(sky = Sky.SUNNY), steps: () -> Unit) {
+        shoot(name, data) { EditorScreen(Board("nature"), data, "day", screen, {}, {}) }
+        steps()
+        compose.mainClock.advanceTimeBy(800)
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    @Test fun editorTemplates() = edit("editor-templates") { tap("ひな形") }
+    @Test fun editorGallery() = edit("editor-gallery") { tap("ひな形"); tap("一覧から選ぶ") }
+    @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); tap("一覧から選ぶ"); tap("画面が切り替わる組"); tap("朝の支度の3枚") }
+    @Test fun editorScreenTab() = edit("editor-screen") { tap("画面") }
+    @Test fun editorWhole() = edit("editor-whole") { tap("全体") }
+    @Test fun editorEmpty() = edit("editor-empty") { tap("＋ 画面") }
+
+    private fun press(item: String) {
+        compose.onNodeWithContentDescription(item).performClick()
+        repeat(40) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test fun editorExamples() = edit("editor-examples") { press("雨の予報"); tap("ことば"); tap("例を見る"); scrollTo("いま降っていて、やむとき") }
+    @Test fun editorCountdown() = edit("editor-countdown") { tap("＋ 画面"); tap("カウントダウン"); tap("給料日"); scrollTo("毎月の何日") }
+    @Test fun editorTrain() = edit("edit-trains", "day-1", Samples.data(sky = Sky.SUNNY).let { d -> d.copy(trains = TrainState(mapOf(TrainLine.OPEN[0].id to late, TrainLine.OPEN[1].id to fine).mapValues { Feed(it.value.copy(at = d.now.minusMinutes(1).toInstant()), d.now.toInstant()) })) }) { press("電車の運行状況") }
+    @Test fun editorPhrase() = edit("editor-phrase") { tap("＋ 画面"); tap("文字とことば"); tap("おまかせ・長い文") }
+    @Test fun editorTurning() = edit("editor-turning") { press("いまの天気"); tap("動き"); tap("天気ひとまわり") }
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun editorPhone() = edit("editor-phone") { tap("ひな形") }
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun editorPhoneItem() = edit("editor-phone-item") { press("いまの天気") }
+
+    /** 電車の乱れの知らせ。 */
+    private fun trainSign(name: String, level: TrainLevel) {
+        val data = trains(Samples.data(sky = Sky.SUNNY), "大江戸線" to if (level == TrainLevel.STOP) TrainStatus(false, "運転見合わせ", "強風の影響で、光が丘と都庁前の間で運転を見合わせています。", null) else late, "新宿線" to fine)
+        val plan = AlertPlan.of(emptyList(), data.trainAlerts(data.settings.trains), data.settings, emptySet())
+        shoot(name, data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, { _, _ -> }, {}) }
+        repeat(if (level == TrainLevel.DELAY) 160 else 1) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+        compose.onAllNodesWithText("14:31時点", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun trainStop() = trainSign("train-stop", TrainLevel.STOP)
+    @Test fun trainDelay() = trainSign("train-delay", TrainLevel.DELAY)
 }

@@ -75,8 +75,30 @@ class TrainsTest {
     @Test
     fun aMissingOrExpiredLineIsNotCalledNormal() = runTest {
         reply("""[{"odpt:railway":"${keihin.id}","dct:valid":"2027-01-05T06:00:00+09:00","odpt:trainInformationText":{"ja":"平常運転"}}]""")
-        val status = odpt.status(TrainOperator.JR_EAST, listOf(keihin), "k", now)
-        assertEquals(OdptTrains.UNKNOWN, status[keihin.id])
+        val status = odpt.status(TrainOperator.JR_EAST, listOf(keihin, yamanote), "k", now)
+        assertEquals("届いた中にない路線", OdptTrains.UNKNOWN, status[yamanote.id])
+        val base = Samples.data().let { it.copy(now = now.atZone(Samples.tokyo), settings = it.settings.copy(trains = listOf(keihin)), trains = TrainState(mapOf(keihin.id to Feed(status[keihin.id], now)))) }
+        assertEquals("期限が切れたもの", "不明", base.trainWords().single().headline)
+    }
+
+    /** API仕様 4.16。平常のときは見出しを省く。方向ごとに分かれることも、乱れたときだけ届くこともある。 */
+    @Test
+    fun theSpecificationIsFollowed() = runTest {
+        val ginza = TrainLine("odpt.Railway:TokyoMetro.Ginza", "銀座線", "TokyoMetro")
+        suspend fun ginza() = odpt.status(TrainOperator.TOKYO_METRO, listOf(ginza), "k", now)[ginza.id]!!
+        fun info(minute: Int, words: String, direction: String = "", status: String = "") = """{"dc:date":"2027-01-05T06:$minute:00+09:00","owl:sameAs":"odpt.TrainInformation:TokyoMetro.Ginza","dct:valid":"2027-01-05T07:30:00+09:00",
+            "odpt:operator":"odpt.Operator:TokyoMetro","odpt:railway":"${ginza.id}"${if (direction.isEmpty()) "" else ",\"odpt:railDirection\":\"odpt.RailDirection:$direction\""}${if (status.isEmpty()) "" else ",\"odpt:trainInformationStatus\":{\"ja\":\"$status\",\"en\":\"x\"}"},
+            "odpt:trainInformationText":{"ja":"$words","en":"Running on schedule."}}"""
+        reply("[${info(50, "現在、平常どおり運転しています。")}]")
+        assertTrue("見出しがなくても平常と分かる", ginza().normal)
+        reply("[${info(55, "現在、平常どおり運転しています。", "Inbound")},${info(50, "車両点検の影響で、渋谷方面に遅れが出ています。", "Outbound", "遅延")}]")
+        assertEquals("片方だけの遅れも見落とさない", "遅延", ginza().headline)
+        reply("[${info(55, "現在、平常どおり運転しています。")},${info(50, "遅れが出ています。", status = "遅延")}]")
+        assertTrue("同じものの古いほうは使わない", ginza().normal)
+        reply("[]")
+        assertEquals(OdptTrains.UNKNOWN, ginza())
+        server.enqueue(MockResponse(code = 404))
+        assertEquals("当てはまるデータがないときの404は、つながらないのとは違う", OdptTrains.UNKNOWN, ginza())
     }
 
     @Test
@@ -119,6 +141,7 @@ class TrainsTest {
     fun wordsAreJudgedCarefully() {
         fun judge(text: String, status: String = "") = OdptTrains.judge(status, text, null)
         assertTrue(judge("現在、15分以上の遅延はありません。").normal)
+        for (text in listOf("現在、遅延に関する情報はありません。", "現在、遅延・運休の情報はありません。", "15分以上の遅れは出ておりません。", "遅延等は発生していません。")) assertTrue("遅れがないという知らせを、遅れと読まない: $text", judge(text).normal)
         assertFalse("平常と書いてあっても、遅れが残るなら平常ではない", judge("平常運転に戻りましたが、一部列車に遅れが出ています。").normal)
         assertEquals("運転見合わせ", judge("強風の影響で、運転を見合わせています。").headline)
         assertEquals("直通運転中止", judge("東海道線との直通運転を中止しています。").headline)
@@ -191,8 +214,10 @@ class TrainsTest {
     @Test
     fun badgesFollowTheCompanyUnlessChosen() {
         assertEquals(LineShape.FRAME, SignLook.of("JR-East").shape)
-        assertEquals("東京メトロは、決まりがあるので似せない", LineShape.PLATE, SignLook.of("TokyoMetro").shape)
-        assertEquals(LineShape.RING, SignLook.of("TokyoMetro", LineShape.RING).shape)
+        assertEquals(LineShape.RING, SignLook.of("TokyoMetro").shape)
+        assertEquals(LineShape.DOUBLE, SignLook.of("TWR").shape)
+        assertEquals(LineShape.TRAIN, SignLook.of("Seibu").shape)
+        assertEquals(LineShape.PLATE, SignLook.of("TokyoMetro", LineShape.PLATE).shape)
         assertEquals("知らない会社でも出せる", LineShape.PLATE, SignLook.of("Unknown").shape)
     }
 }

@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.MonitorState
 import io.github.mimimimineko.luma.data.SourceStatus
@@ -43,9 +44,9 @@ import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
 import io.github.mimimimineko.luma.ui.rememberMinute
-import io.github.mimimimineko.luma.ui.sampleAlert
 import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
@@ -126,8 +127,8 @@ private fun Root(app: LumaApp) {
     // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
     var backToEdit by rememberSaveable { mutableStateOf(false) }
     val data = BoardData(now, loaded.settings, weather, monitor, trains, phone)
-    val alerts = AlertPlan.of(monitor.alerts, loaded.settings, acknowledged)
-    var trial by remember { mutableStateOf<Severity?>(null) }
+    val alerts = AlertPlan.of(monitor.alerts, data.trainAlerts(loaded.trainLines), loaded.settings, acknowledged)
+    var trial by remember { mutableStateOf<Alert?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
     LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
     val closeSettings = {
@@ -143,7 +144,7 @@ private fun Root(app: LumaApp) {
             panel = display.panel,
             alerts = alerts,
             critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
-            onAcknowledge = { app.acknowledged.value += alerts.shown.map { it.mark } },
+            onAcknowledge = { app.acknowledged.value += alerts.shown.flatMap { it.marks } },
             onEdit = { scene, screen ->
                 editing = scene to screen
                 place = Place.EDIT
@@ -184,15 +185,14 @@ private fun Root(app: LumaApp) {
     }
 
     // 設定で選んだ知らせ方を、見本のアラートで試す。設定は下に開いたままにしておく。
-    trial?.takeIf { place == Place.SETTINGS }?.let { severity ->
+    trial?.takeIf { place == Place.SETTINGS }?.let { sample ->
         val end = { trial = null }
-        LaunchedEffect(severity) {
+        LaunchedEffect(sample) {
             delay(TRIAL_MILLIS)
             end()
         }
         BackHandler(onBack = end)
-        val sample = remember(severity) { sampleAlert(severity, now.toInstant()) }
-        val told = data.copy(monitor = MonitorState(mapOf(sample.source to Feed(SourceStatus(listOf(sample), null), sample.since))))
+        val told = if (sample.source == null) data else data.copy(monitor = MonitorState(mapOf(sample.source to Feed(SourceStatus(listOf(sample), null), sample.since))))
         Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { _, _ -> end() }, { end() })
     }
 

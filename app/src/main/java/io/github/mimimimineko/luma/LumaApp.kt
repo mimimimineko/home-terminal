@@ -14,6 +14,7 @@ import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
 import io.github.mimimimineko.luma.data.SignImages
 import io.github.mimimimineko.luma.data.configStore
+import io.github.mimimimineko.luma.data.stillAcknowledged
 import io.github.mimimimineko.luma.display.DisplayController
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
@@ -89,15 +90,25 @@ open class LumaApp : Application() {
             // 外した路線の画像を片づける。設定を読み終えるまでは、どれが要らないか分からない。
             signs.keepOnly(config.filterNotNull().first().trainLines.map { it.image }.toSet())
         }
+        scope.launch { data.trains.collect { forget() } }
         scope.launch {
             var known = emptySet<String>()
             data.monitor.collect { state ->
                 val critical = state.alerts.filter { it.severity == Severity.CRITICAL }.map { it.id }.toSet()
                 if ((critical - known).isNotEmpty()) display.criticalAlert()
                 known = critical
-                acknowledged.value = acknowledged.value.intersect(state.alerts.map { it.mark }.toSet())
+                forget()
             }
         }
+    }
+
+    /**
+     * 終わったアラートの「確認した」を忘れ、次に起きたときにまた知らせる。
+     * 電車は、平常に戻ったと分かったときだけ忘れる。情報が届かないあいだに忘れると、同じ乱れをもう一度知らせてしまう。
+     */
+    private fun forget() {
+        val lines = config.value?.trainLines.orEmpty()
+        acknowledged.value = stillAcknowledged(acknowledged.value, data.monitor.value.alerts, lines, data.trains.value)
     }
 
     fun updateSettings(change: (Settings) -> Settings) {

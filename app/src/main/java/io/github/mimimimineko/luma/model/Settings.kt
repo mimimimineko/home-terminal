@@ -1,8 +1,11 @@
 package io.github.mimimimineko.luma.model
 
+import io.github.mimimimineko.luma.data.Holidays
 import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOptions
+import java.time.LocalDateTime
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -41,6 +44,7 @@ data class Settings(
     /** 会社ごとに選んだ、路線記号の札の形。選んでいない会社は [io.github.mimimimineko.luma.data.SignLook] に任せる。 */
     val signShapes: Map<String, LineShape> = emptyMap(),
     val phone: PhoneSettings = PhoneSettings(),
+    val trainAlerts: TrainAlerts = TrainAlerts(),
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {
         Severity.CRITICAL -> criticalSign
@@ -63,6 +67,41 @@ enum class AlertShape(val label: String) { FULL("全画面"), FRAME("L字"), BAN
 @Serializable
 data class AlertSign(val shape: AlertShape = AlertShape.NONE, val blink: Boolean = false) {
     val visible get() = shape != AlertShape.NONE || blink
+}
+
+/** 電車の乱れの知らせ方。重さごとに形を選べ、知らせる時間と路線を絞れる。 */
+@Serializable
+data class TrainAlerts(
+    val stop: AlertSign = AlertSign(AlertShape.BANNER),
+    val delay: AlertSign = AlertSign(AlertShape.TICKER),
+    val notice: AlertSign = AlertSign(),
+    /** true なら、[fromMinute] から [untilMinute] のあいだだけ知らせる。 */
+    val timed: Boolean = false,
+    val fromMinute: Int = 6 * 60,
+    val untilMinute: Int = 10 * 60,
+    /** 土日と祝日は知らせない。 */
+    val workdaysOnly: Boolean = false,
+    /** 知らせない路線の ID。 */
+    val muted: Set<String> = emptySet(),
+) {
+    fun signOf(level: TrainLevel): AlertSign = when (level) {
+        TrainLevel.STOP -> stop
+        TrainLevel.DELAY -> delay
+        TrainLevel.NOTICE -> notice
+    }
+
+    fun withSign(level: TrainLevel, sign: AlertSign): TrainAlerts = when (level) {
+        TrainLevel.STOP -> copy(stop = sign)
+        TrainLevel.DELAY -> copy(delay = sign)
+        TrainLevel.NOTICE -> copy(notice = sign)
+    }
+
+    /** いま知らせてよい時間か。日付をまたぐ時間帯も選べる。 */
+    fun active(now: LocalDateTime): Boolean {
+        val minute = now.hour * 60 + now.minute
+        val inside = if (fromMinute <= untilMinute) minute in fromMinute until untilMinute else minute >= fromMinute || minute < untilMinute
+        return (!timed || fromMinute == untilMinute || inside) && !(workdaysOnly && Holidays.isRest(now.toLocalDate()))
+    }
 }
 
 /** つながりを画面の端に出すか。 */

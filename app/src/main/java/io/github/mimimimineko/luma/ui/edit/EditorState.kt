@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Face
+import io.github.mimimimineko.luma.model.FrameTemplate
 import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Scene
@@ -55,6 +56,7 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
     fun openScreen(id: String) {
         screenId = id
         selectedId = null
+        message = ""
     }
 
     fun undo() {
@@ -98,11 +100,26 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
         item.withFaces(item.faces.mapIndexed { i, face -> if (i == selectedFace) change(face) else face })
     }
 
+    /** 枠の中身の設定を1つ変える。文字の入力は遅れて届くので、選び直していても元の枠に入れる。 */
+    fun setOption(itemId: String, face: Int, key: String, value: String) {
+        fun Item.set() = withFaces(faces.mapIndexed { i, f -> if (i == face) f.copy(options = f.options + (key to value)) else f })
+        change(board.copy(scenes = board.scenes.map { scene -> scene.copy(screens = scene.screens.map { s -> s.copy(items = s.items.map { if (it.id == itemId) it.set() else it }) }) }))
+    }
+
     /** 選んだ枠に、順に見せる項目を足す。 */
     fun addFace(kind: ItemKind) {
         val item = selected ?: return
         changeSelected { it.withFaces(it.faces + Face(kind.id, kind.views.first().id)) }
         selectedFace = item.faces.size
+    }
+
+    /** 順に見せる項目の順番を変える。 */
+    fun moveFace(by: Int) {
+        val faces = selected?.faces ?: return
+        val to = selectedFace + by
+        if (to !in faces.indices) return
+        changeSelected { it.withFaces(faces.toMutableList().apply { add(to, removeAt(selectedFace)) }) }
+        selectedFace = to
     }
 
     fun removeFace() {
@@ -140,25 +157,53 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
         selectedId = null
     }
 
-    fun useTemplate(items: List<Item>) {
-        selectedId = null
-        changeScreen { s -> s.copy(items = items.map { it.copy(id = newId()) }) }
+    /** 枠のひな形を、空いている場所に足す。 */
+    fun add(frame: FrameTemplate) {
+        val first = frame.faces.first()
+        val item = frame.fill(Item(newId(), first.kind, 0, 0, frame.w, frame.h))
+        val items = Grid.add(screen.items, item)
+        arrange(items)
+        if (items != null) selectedId = item.id
     }
 
-    fun addScreen(copyCurrent: Boolean) {
-        val source = screen
-        val next = if (copyCurrent) source.copy(id = newId(), items = source.items.map { it.copy(id = newId()) })
-        else Screen(newId(), emptyList(), ground = source.ground, staySeconds = 60)
+    /** 選んだ枠の中身を、場所と大きさはそのままで、ひな形に替える。 */
+    fun fill(frame: FrameTemplate) {
+        changeSelected(frame::fill)
+        selectedFace = 0
+    }
+
+    /** いまの画面の並びを、ひな形に替える。出す長さと動きはそのまま残す。 */
+    fun useTemplate(template: Screen) {
+        selectedId = null
+        changeScreen { s -> s.copy(items = template.fresh().items, ground = template.ground) }
+    }
+
+    /** ひな形の画面を、いまの画面のうしろに足す。 */
+    fun addTemplate(screens: List<Screen>) = insert(screens.map { it.fresh() })
+
+    /** この配置の画面をすべて、ひな形の画面に入れ替える。 */
+    fun replaceAll(screens: List<Screen>) {
+        val fresh = screens.map { it.fresh() }
+        change(board.updateScene(sceneId) { it.copy(screens = fresh) })
+        openScreen(fresh.first().id)
+    }
+
+    private fun Screen.fresh() = copy(id = newId(), items = items.map { it.copy(id = newId()) })
+
+    private fun insert(added: List<Screen>) {
+        val current = screen.id
         change(
             board.updateScene(sceneId) { s ->
-                val at = s.screens.indexOfFirst { it.id == source.id } + 1
+                val at = s.screens.indexOfFirst { it.id == current } + 1
                 // 1枚だけだった画面は「切り替えない」になっていることがあるので、増やしたら回るようにする。
                 val before = s.screens.map { if (it.staySeconds == 0) it.copy(staySeconds = 60) else it }
-                s.copy(screens = before.take(at) + next.copy(staySeconds = next.staySeconds.coerceAtLeast(30)) + before.drop(at))
+                s.copy(screens = before.take(at) + added.map { if (it.staySeconds == 0) it.copy(staySeconds = 60) else it } + before.drop(at))
             },
         )
-        openScreen(next.id)
+        openScreen(added.first().id)
     }
+
+    fun addScreen(copyCurrent: Boolean) = insert(listOf(if (copyCurrent) screen.fresh() else Screen(newId(), emptyList(), ground = screen.ground, staySeconds = 60)))
 
     fun canMoveScreen(by: Int) = scene.screens.indexOf(screen) + by in scene.screens.indices
 

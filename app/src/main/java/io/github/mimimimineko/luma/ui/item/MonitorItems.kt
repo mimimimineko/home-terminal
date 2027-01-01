@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Series
 import io.github.mimimimineko.luma.model.Metric
+import io.github.mimimimineko.luma.model.Severity
 import java.time.Duration
 import java.util.Locale
 import kotlin.math.abs
@@ -72,20 +73,24 @@ fun ItemScope.MonitorWords() {
     }
 }
 
+/** 正常か、異常の数かだけを大きく。 */
+@Composable
+fun ItemScope.MonitorShort() = Titled("監視") { Big(data.monitorWords().first, Modifier.weight(1f), numbers = false, max = cell * 1.1f) }
+
 @Composable
 fun ItemScope.AlertList() {
-    val alerts = data.monitor.alerts
+    val alerts = data.monitor.alerts.filter { option("least") != "critical" || it.severity == Severity.CRITICAL }
     val unsure = data.monitorStale
     if (alerts.isEmpty()) {
         val (state, detail) = data.monitorWords()
-        return Notice("アラート", if (state == "正常") "異常はありません" else listOf(state, detail).filter { it.isNotEmpty() }.joinToString("、"))
+        return Notice("アラート", if (state == "正常") "異常はありません" else if (data.monitor.alerts.isNotEmpty() && !unsure) "重大なものはありません" else listOf(state, detail).filter { it.isNotEmpty() }.joinToString("、"))
     }
     val rows = ((item.h - 0.45f) / 0.72f).toInt().coerceAtLeast(1)
     Titled(if (unsure) "アラート（更新が止まっています）" else "アラート ${alerts.size}件") {
         Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
             for (a in alerts.take(rows)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(cell * 0.12f)) {
                 Box(Modifier.background(tone.ink).padding(horizontal = cell * 0.09f, vertical = cell * 0.02f)) {
-                    Words(a.severity.label, small, if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else tone.halo ?: look.ground)
+                    Words(a.severity.label, small, reverse)
                 }
                 Column(Modifier.weight(1f)) {
                     Words(a.title, normal, fit = alerts.take(rows).map { it.title }, least = 0.8f)

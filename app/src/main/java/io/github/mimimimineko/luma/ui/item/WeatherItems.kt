@@ -33,9 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.RainWords
+import io.github.mimimimineko.luma.data.Outing
 import io.github.mimimimineko.luma.data.Sky
+import io.github.mimimimineko.luma.data.SunTimes
 import io.github.mimimimineko.luma.data.Weather
+import io.github.mimimimineko.luma.data.windName
 import java.time.Duration
+import java.time.ZonedDateTime
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -100,9 +104,108 @@ fun ItemScope.WeatherTomorrow() = WithWeather("天気") { w, _ ->
     }
 }
 
+/** 1つの値だけを、名前を添えて大きく。 */
+@Composable
+private fun ItemScope.Single(name: String, value: String, fit: List<String> = emptyList(), numbers: Boolean = false, max: Dp = cell * 1.3f) =
+    Titled(name) { Big(value, Modifier.weight(1f), numbers, max = max, fit = fit) }
+
+@Composable
+fun ItemScope.WeatherTemperature() = WithWeather("いまの気温") { w, title -> Single(title, w.temperature.degrees(), TEMPERATURES, numbers = true, max = cell * 3) }
+
+@Composable
+fun ItemScope.WeatherSky() = WithWeather("いまの天気") { w, title ->
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        SkyIcon(w.sky, cell * if (roomy) 1.1f else 0.8f)
+        Spacer(Modifier.width(cell * 0.2f))
+        Column(Modifier.weight(1f)) {
+            if (data.weatherStale) Words(title, small)
+            Words(w.sky.label, cell * 0.5f)
+        }
+    }
+}
+
+@Composable
+fun ItemScope.WeatherRange() = WithWeather("今日の最高と最低") { w, title ->
+    val day = w.day(data.now.toLocalDate()) ?: return@WithWeather Notice(title, "予報がありません")
+    Single(title, "${day.high.degrees()} / ${day.low.degrees()}", listOf("-0° / -0°", "00° / 00°"))
+}
+
+@Composable
+private fun ItemScope.DayForecast(w: Weather, name: String, date: java.time.LocalDate, modifier: Modifier = Modifier) {
+    val day = w.day(date) ?: return Words("${name}の予報がありません", normal, modifier = modifier)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        SkyIcon(day.sky, cell * 0.8f)
+        Spacer(Modifier.width(cell * 0.2f))
+        Column(Modifier.weight(1f)) {
+            Words("${name}は${day.sky.label}", cell * 0.38f)
+            Words("最高${day.high.degrees()} 最低${day.low.degrees()}" + if (item.h >= 2) "　雨${day.chance ?: 0}%" else "", small, tone.muted, bold = false)
+        }
+    }
+}
+
+@Composable
+fun ItemScope.WeatherToday() = WithWeather("天気") { w, title ->
+    Column(Modifier.fillMaxSize(), Arrangement.Center) {
+        if (data.weatherStale) Words(title, small)
+        DayForecast(w, "今日", data.now.toLocalDate())
+    }
+}
+
+/** 今日と明日。横長なら左右に、ほかは上下に並べる。 */
+@Composable
+fun ItemScope.WeatherTwoDays() = WithWeather("天気") { w, title ->
+    val today = data.now.toLocalDate()
+    Column(Modifier.fillMaxSize()) {
+        if (data.weatherStale) Words(title, small)
+        if (item.w >= 7 || item.h < 2) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.3f), Alignment.CenterVertically) {
+            DayForecast(w, "今日", today, Modifier.weight(1f))
+            DayForecast(w, "明日", today.plusDays(1), Modifier.weight(1f))
+        } else if (item.h == 2) Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
+            // 低い枠では、1日を1行に収める。
+            for ((name, day) in listOf("今日" to w.day(today), "明日" to w.day(today.plusDays(1)))) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(cell * 0.12f), Alignment.CenterVertically) {
+                Words(name, normal)
+                if (day == null) Words("予報がありません", normal, tone.muted, bold = false) else {
+                    SkyIcon(day.sky, cell * 0.55f)
+                    Words("${day.high.degrees()} / ${day.low.degrees()}", normal, align = TextAlign.End, modifier = Modifier.weight(1f), fit = listOf("-00° / -00°"))
+                    if (item.w >= 4) Words("雨${day.chance ?: 0}%", small, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.weight(0.7f), fit = listOf("雨100%"))
+                }
+            }
+        } else Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
+            DayForecast(w, "今日", today)
+            DayForecast(w, "明日", today.plusDays(1))
+        }
+    }
+}
+
+/** 湿度、風、紫外線などの値を、枠に入るだけ並べる。 */
+@Composable
+fun ItemScope.WeatherAir() = WithWeather("空気のようす") { w, title ->
+    val today = w.day(data.now.toLocalDate())
+    val cells = listOfNotNull(
+        w.feels?.let { "体感" to it.degrees() }, w.humidity?.let { "湿度" to "$it%" },
+        w.wind?.let { "風" to listOfNotNull(w.windFrom?.let(::windName), "${it.roundToInt()}m").joinToString(" ") },
+        today?.uv?.let { "紫外線" to Outing.ultraviolet(w, data.now.toLocalDateTime())!!.short }, today?.chance?.let { "降水確率" to "$it%" },
+        today?.rain?.let { "今日の雨量" to "${if (it < 10) (it * 10).roundToInt() / 10.0 else it.roundToInt()}mm" }, w.pressure?.let { "気圧" to "${it.roundToInt()}" },
+    )
+    val columns = (item.w / 1.9f).toInt().coerceIn(1, 4)
+    val rows = (item.h / 1.1f).toInt().coerceAtLeast(1)
+    Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly) {
+        if (data.weatherStale) Words(title, small)
+        for (line in cells.take(columns * rows).chunked(columns)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(cell * 0.15f)) {
+            for ((name, value) in line) Column(Modifier.weight(1f)) {
+                Words(name, small, tone.muted, bold = false)
+                Words(value, cell * 0.42f, fit = cells.map { it.second })
+            }
+            repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** 時間ごとの天気の、1こまの間隔。 */
+private val ItemScope.step: Int get() = option("step").toIntOrNull()?.coerceIn(1, 6) ?: 3
+
 @Composable
 fun ItemScope.HourlyTable() = WithWeather("これからの天気") { w, title ->
-    val step = 3
     val count = (item.w * 0.85f).toInt().coerceIn(2, 8)
     val hours = w.hoursFrom(data.now.toLocalDateTime()).drop(1).filterIndexed { i, _ -> i % step == 0 }.take(count)
     Column(Modifier.fillMaxSize()) {
@@ -132,10 +235,43 @@ fun ItemScope.HourlyGraph() = WithWeather("気温") { w, title ->
     }
 }
 
+/** これからの降水確率。 */
+@Composable
+fun ItemScope.HourlyChance() = WithWeather("降水確率") { w, title ->
+    val hours = w.hoursFrom(data.now.toLocalDateTime()).filterIndexed { i, _ -> i % step == 0 }.take((item.w * 1.2f).toInt().coerceIn(3, 12))
+    Titled(title) {
+        Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.1f), Alignment.Bottom) {
+            for (h in hours) Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                val chance = h.chance ?: 0
+                if (item.h >= 2) Words("$chance%", small * 0.95f, fit = listOf("100%"))
+                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.BottomCenter) { Box(Modifier.fillMaxWidth(0.7f).fillMaxHeight(0.04f + 0.96f * chance / 100f).background(tone.ink)) }
+                Words("${h.time.hour}時", small * 0.9f, tone.muted, bold = false, fit = listOf("00時"))
+            }
+        }
+    }
+}
+
+/** 次の土日だけ。 */
+@Composable
+fun ItemScope.Weekend() = WithWeather("週末の天気") { w, title ->
+    val days = w.days.filter { !it.date.isBefore(data.now.toLocalDate()) && it.date.dayOfWeek.value >= 6 }.take(2).sortedBy { it.date }
+    if (days.isEmpty()) return@WithWeather Notice(title, "予報がありません")
+    Titled(title) {
+        for (d in days) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.15f), Alignment.CenterVertically) {
+            Words("${d.date.dayOfMonth}日 ${d.date.shortWeekday()}", normal, modifier = Modifier.weight(1f), fit = listOf("00日 土"))
+            SkyIcon(d.sky, cell * if (item.h >= 3) 0.7f else 0.5f)
+            Words("${d.high.degrees()} / ${d.low.degrees()}", normal, align = TextAlign.End, modifier = Modifier.weight(1.3f), fit = listOf("-0° / -0°"))
+        }
+    }
+}
+
+/** 明日から見せるか、今日から見せるか。 */
+private fun ItemScope.firstDay() = data.now.toLocalDate().plusDays(if (option("from") == "tomorrow") 1 else 0)
+
 @Composable
 fun ItemScope.Weekly() = WithWeather("週間天気") { w, title ->
     val rows = (item.h * 1.6f).toInt().coerceIn(1, 7)
-    val days = w.days.filter { !it.date.isBefore(data.now.toLocalDate()) }.take(rows)
+    val days = w.days.filter { !it.date.isBefore(firstDay()) }.take(rows)
     Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly) {
         if (data.weatherStale) Words(title, small)
         val temperatures = days.flatMap { listOf(it.high.degrees(), it.low.degrees()) }
@@ -153,7 +289,7 @@ fun ItemScope.Weekly() = WithWeather("週間天気") { w, title ->
 @Composable
 fun ItemScope.WeeklyStrip() = WithWeather("週間天気") { w, title ->
     val today = data.now.toLocalDate()
-    val days = w.days.filter { !it.date.isBefore(today) }.take((item.w * 1.2f).toInt().coerceIn(2, 7))
+    val days = w.days.filter { !it.date.isBefore(firstDay()) }.take((item.w * 1.2f).toInt().coerceIn(2, 7))
     Column(Modifier.fillMaxSize()) {
         if (data.weatherStale) Words(title, small)
         Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -171,6 +307,18 @@ fun ItemScope.WeeklyStrip() = WithWeather("週間天気") { w, title ->
 fun ItemScope.RainText() = WithWeather("雨") { w, title ->
     Titled(title) { Big(RainWords.of(w, data.now.toLocalDateTime()), Modifier.weight(1f), numbers = false, max = cell * 0.7f) }
 }
+
+@Composable
+fun ItemScope.Umbrella() = WithWeather("傘") { w, title ->
+    val advice = Outing.umbrella(w, data.now.toLocalDateTime())
+    Titled(title) {
+        Big(advice.short, Modifier.weight(1f), numbers = false, max = cell * 0.9f)
+        if (item.h >= 2) Words(RainWords.of(w, data.now.toLocalDateTime()), small, tone.muted, bold = false)
+    }
+}
+
+@Composable
+fun ItemScope.RainChance() = WithWeather("今日の降水確率") { w, title -> Single(title, w.day(data.now.toLocalDate())?.chance?.let { "$it%" } ?: "不明", listOf("100%")) }
 
 @Composable
 fun ItemScope.RainBars() = WithWeather("雨") { w, title ->
@@ -199,6 +347,37 @@ fun ItemScope.SunList() {
             Words(data.clockTime(at.toInstant()), cell * 0.5f, align = TextAlign.End, modifier = Modifier.weight(1f), fit = listOf(WIDEST_TIME))
         }
     }
+}
+
+@Composable
+fun ItemScope.SunRise() = SunSingle("日の出") { it.rise }
+
+@Composable
+fun ItemScope.SunSet() = SunSingle("日の入り") { it.set }
+
+@Composable
+private fun ItemScope.SunSingle(name: String, pick: (SunTimes) -> ZonedDateTime?) =
+    Single(name, pick(data.sun)?.let { data.clockTime(it.toInstant()) } ?: "ありません", listOf(WIDEST_TIME))
+
+/** 日の出と日の入りのうち、次に来るほう。 */
+@Composable
+fun ItemScope.SunNext() {
+    val (rise, set) = data.sun
+    if (rise == null || set == null) return Notice("日の出と日の入り", "今日はありません")
+    val tomorrow = data.now.toLocalDate().plusDays(1)
+    val next = when {
+        data.now < rise -> "日の出" to rise
+        data.now < set -> "日の入り" to set
+        else -> "明日の日の出" to SunTimes.of(tomorrow, data.settings.place.latitude, data.settings.place.longitude, data.now.zone).rise
+    }
+    SunSingle(next.first) { next.second }
+}
+
+@Composable
+fun ItemScope.DayLength() {
+    val (rise, set) = data.sun
+    if (rise == null || set == null) return Notice("昼の長さ", "今日はありません")
+    Duration.between(rise, set).let { Single("昼の長さ", "${it.toHours()}時間${it.toMinutes() % 60}分", listOf("00時間00分")) }
 }
 
 @Composable

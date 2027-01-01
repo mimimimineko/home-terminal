@@ -6,7 +6,9 @@ import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.item.ItemKinds
+import io.github.mimimimineko.luma.ui.item.ItemOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -66,14 +68,18 @@ class GridTest {
 
     @Test
     fun builtInScreensAreTidyAndUseKnownItems() {
-        val all = Defaults.scenes.flatMap { it.screens }.map { it.items } + Defaults.templates.map { it.second }
+        val frames = Templates.frames.map { listOf(it.fill(Item("f", "clock", 0, 0, it.w, it.h))) }
+        val all = Defaults.scenes.flatMap { it.screens }.map { it.items } + Templates.all.flatMap { it.screens }.map { it.items } + frames
         for (items in all) {
             assertTidy(items)
             for (i in items) {
                 val kind = ItemKinds.of(i.kind)
                 assertNotNull(i.kind, kind)
                 assertTrue(i.toString(), i.view.isEmpty() || kind!!.views.any { it.id == i.view })
-                for (f in i.faces) assertTrue(f.toString(), ItemKinds.of(f.kind)!!.views.let { v -> f.view.isEmpty() || v.any { it.id == f.view } })
+                for (f in i.faces) {
+                    assertTrue(f.toString(), ItemKinds.of(f.kind)!!.views.let { v -> f.view.isEmpty() || v.any { it.id == f.view } })
+                    for (o in ItemKinds.of(f.kind)!!.options.filterIsInstance<ItemOption.Choice>()) f.options[o.key]?.let { v -> assertTrue("$f", o.choices.any { it.first == v }) }
+                }
             }
         }
     }

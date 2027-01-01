@@ -167,6 +167,17 @@ private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp, 
     }
 }
 
+/** 1つの枠だけを、背景の絵なしで描く。配置画面の見本に使う。 */
+@Composable
+internal fun LoneTile(item: Item, theme: LumaTheme, mood: Mood, data: BoardData) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val look = theme.look(mood)
+    val area = Rect(0f, 0f, item.w / Grid.COLS.toFloat(), item.h / Grid.ROWS.toFloat())
+    val cell = minOf(maxHeight / item.h, maxWidth / item.w * 1.15f)
+    Box(Modifier.fillMaxSize().background(look.ground)) {
+        Tile(item, look, theme.tone(look, mood, item, area), data, cell, area, null)
+    }
+}
+
 @Composable
 private fun FaceContent(face: Face, scope: ItemScope) {
     val kind = ItemKinds.of(face.kind) ?: return
