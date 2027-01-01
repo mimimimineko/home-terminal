@@ -45,6 +45,7 @@ import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.TrainDesk
 import io.github.mimimimineko.luma.data.LineShape
 import io.github.mimimimineko.luma.data.SignLook
+import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.data.argb
@@ -60,7 +61,7 @@ import kotlinx.coroutines.launch
 
 /** 運行状況を出す路線のリストと、公共交通オープンデータセンターのトークン。 */
 @Composable
-fun TrainSection(app: LumaApp, data: BoardData) {
+fun TrainSection(app: LumaApp, data: BoardData, onAlerts: () -> Unit) {
     // トークンを保存したら、一覧と注意書きを読み直す。
     var saves by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -95,6 +96,12 @@ fun TrainSection(app: LumaApp, data: BoardData) {
             TrainOperator.of(id)?.label ?: id,
             listOf<Pair<LineShape?, String>>(null to "おまかせ（${SignLook.of(id).shape.label}）") + LineShape.entries.map { it to it.label }, data.settings.signShapes[id],
         ) { v -> app.updateSettings { it.copy(signShapes = if (v == null) it.signShapes - id else it.signShapes + (id to v)) } }
+    }
+
+    Card("遅れや運休の知らせ") {
+        val s = data.settings.trainAlerts
+        Note(TrainLevel.entries.reversed().joinToString("、") { "${it.label}は${s.signOf(it).shape.label}" } + "。リストの路線が乱れたときに、いつもの画面に重ねて知らせます。")
+        OutlinedButton(onAlerts) { Text("知らせ方を変える") }
     }
 
     Card("都営のデータ") {

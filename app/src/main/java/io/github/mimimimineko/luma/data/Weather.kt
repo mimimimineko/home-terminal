@@ -29,7 +29,7 @@ enum class Sky(val label: String) {
 }
 
 data class Hour(val time: LocalDateTime, val temperature: Double, val sky: Sky, val chance: Int?, val millimeters: Double)
-data class Day(val date: LocalDate, val sky: Sky, val high: Double, val low: Double, val chance: Int?)
+data class Day(val date: LocalDate, val sky: Sky, val high: Double, val low: Double, val chance: Int?, val uv: Double? = null, val rain: Double? = null)
 
 data class Weather(
     val zone: ZoneId,
@@ -39,6 +39,11 @@ data class Weather(
     val sky: Sky,
     val hours: List<Hour>,
     val days: List<Day>,
+    /** 体感温度。 */
+    val feels: Double? = null,
+    /** 風の吹いてくる向き。北が 0 で、時計まわりの角度。 */
+    val windFrom: Int? = null,
+    val pressure: Double? = null,
 ) {
     fun hoursFrom(now: LocalDateTime): List<Hour> = hours.filter { !it.time.plusHours(1).isBefore(now) && it.time.plusHours(1) != now }
 
@@ -63,7 +68,7 @@ object RainWords {
 
     fun expected(weather: Weather, now: LocalDateTime) = weather.hoursFrom(now).take(LOOK_AHEAD).any(::falls)
 
-    private fun falls(h: Hour) = h.millimeters >= 0.3 || (h.sky.wet && (h.chance ?: 100) >= 50)
+    fun falls(h: Hour) = h.millimeters >= 0.3 || (h.sky.wet && (h.chance ?: 100) >= 50)
 }
 
 /** Open-Meteo。鍵なしで使えるのは非商用のみ。データは CC BY 4.0 なので設定画面に出典を出している。 */
@@ -76,9 +81,9 @@ class OpenMeteo(
         val url = forecastUrl.toHttpUrl().newBuilder()
             .addQueryParameter("latitude", place.latitude.toString())
             .addQueryParameter("longitude", place.longitude.toString())
-            .addQueryParameter("current", "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m")
+            .addQueryParameter("current", "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,apparent_temperature,pressure_msl")
             .addQueryParameter("hourly", "temperature_2m,weather_code,precipitation_probability,precipitation")
-            .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max")
+            .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max")
             .addQueryParameter("wind_speed_unit", "ms")
             .addQueryParameter("timezone", "auto")
             .addQueryParameter("forecast_days", "7")
@@ -115,6 +120,9 @@ class OpenMeteo(
             @SerialName("relative_humidity_2m") val humidity: Double? = null,
             @SerialName("weather_code") val code: Int,
             @SerialName("wind_speed_10m") val wind: Double? = null,
+            @SerialName("wind_direction_10m") val windFrom: Double? = null,
+            @SerialName("apparent_temperature") val feels: Double? = null,
+            @SerialName("pressure_msl") val pressure: Double? = null,
         )
 
         @Serializable
@@ -133,6 +141,8 @@ class OpenMeteo(
             @SerialName("temperature_2m_max") val high: List<Double?>,
             @SerialName("temperature_2m_min") val low: List<Double?>,
             @SerialName("precipitation_probability_max") val chance: List<Int?> = emptyList(),
+            @SerialName("precipitation_sum") val rain: List<Double?> = emptyList(),
+            @SerialName("uv_index_max") val uv: List<Double?> = emptyList(),
         )
 
         fun toWeather() = Weather(
@@ -157,8 +167,13 @@ class OpenMeteo(
                     daily.high.getOrNull(i) ?: return@mapIndexedNotNull null,
                     daily.low.getOrNull(i) ?: return@mapIndexedNotNull null,
                     daily.chance.getOrNull(i),
+                    daily.uv.getOrNull(i),
+                    daily.rain.getOrNull(i),
                 )
             },
+            feels = current.feels,
+            windFrom = current.windFrom?.toInt(),
+            pressure = current.pressure,
         )
     }
 }

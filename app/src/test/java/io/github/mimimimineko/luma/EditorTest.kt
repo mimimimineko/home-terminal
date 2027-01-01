@@ -5,6 +5,7 @@ import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.LumaConfig
+import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.edit.EditorState
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.motion.Motions
@@ -110,6 +111,46 @@ class EditorTest {
         assertEquals("最後の1枚は残す", 1, state.scene.screens.size)
         state.addScreen(copyCurrent = false)
         assertTrue(state.scene.screens.all { it.staySeconds > 0 })
+    }
+
+    @Test
+    fun templatesReplaceOrAddWithoutLosingTheRest() {
+        val set = Templates.all.first { it.screens.size == 3 }
+        val before = state.scene.screens
+        state.addTemplate(set.screens)
+        assertEquals("いまの画面のうしろに入る", before.map { it.id }, state.scene.screens.map { it.id }.take(3))
+        assertEquals(6, state.scene.screens.size)
+        assertEquals("足した1枚目を開く", state.scene.screens[3].id, state.screen.id)
+        state.undo()
+        assertEquals(before, state.scene.screens)
+        state.openScreen("day-3")
+        val stay = state.screen.staySeconds
+        state.useTemplate(Templates.all.first().screens.single())
+        assertEquals("day-3" to stay, state.screen.let { it.id to it.staySeconds })
+        state.replaceAll(set.screens)
+        assertEquals(3, state.scene.screens.size)
+        val ids = state.scene.screens.flatMap { s -> listOf(s.id) + s.items.map { it.id } }
+        assertEquals("同じ番号が重ならない", ids.size, ids.toSet().size)
+        assertEquals("ほかの時間帯はそのまま", Board().scenes.filter { it.id != "day" }, state.board.scenes.filter { it.id != "day" })
+    }
+
+    @Test
+    fun frameTemplatesKeepThePlaceOfTheChosenFrame() {
+        val item = state.screen.items.first { it.kind == "weekly" }
+        state.selectedId = item.id
+        val frame = Templates.frames.first()
+        state.fill(frame)
+        assertEquals(frame.faces, state.selected!!.faces)
+        assertEquals(listOf(item.x, item.y, item.w, item.h), state.selected!!.let { listOf(it.x, it.y, it.w, it.h) })
+        state.moveFace(1)
+        assertEquals(frame.faces[0], state.selected!!.faces[1])
+        assertEquals(1, state.selectedFace)
+        state.selectedId = null
+        state.setOption(item.id, 0, "step", "1")
+        assertEquals("選び直したあとに届いた文字も、元の枠に入る", "1", state.screen.items.first { it.id == item.id }.faces[0].options["step"])
+        state.addScreen(copyCurrent = false)
+        state.add(frame)
+        assertEquals(frame.faces, state.selected!!.faces)
     }
 
     @Test

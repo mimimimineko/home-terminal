@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
+import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.OdptTrains
@@ -36,6 +37,7 @@ import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.argb
+import io.github.mimimimineko.luma.data.trainAlert
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
 import io.github.mimimimineko.luma.ui.theme.Look
@@ -55,6 +57,13 @@ fun BoardData.trainWords(lines: List<TrainLine> = settings.trains): List<TrainWo
         stale -> TrainWords(line, "不明", feed.error ?: "${feed.updatedAt?.let(::clockTime)}から更新なし", false)
         else -> TrainWords(line, value.headline, value.detail, !value.normal && value.headline != OdptTrains.UNKNOWN.headline, value.at)
     }
+}
+
+/** 知らせることになっている路線と時間だけの、電車の乱れ。古い情報や期限の切れた情報では知らせない。 */
+fun BoardData.trainAlerts(lines: List<TrainLine>): List<Alert> {
+    val rule = settings.trainAlerts
+    if (!rule.active(now.toLocalDateTime())) return emptyList()
+    return trainWords(lines.filter { it.id !in rule.muted }).filter { it.trouble }.mapNotNull { t -> trains.lines[t.line.id]?.value?.let { trainAlert(t.line, it) } }
 }
 
 /** この枠に出す路線。選んでいなければリストの全部。名前や色は、リストにあればそちらに合わせる。 */
@@ -200,7 +209,7 @@ private fun ItemScope.Badge(line: TrainLine, color: Color, height: Dp) = LineBad
 
 @Composable
 private fun ItemScope.Headline(l: TrainWords, size: Dp, fit: List<String>, align: TextAlign) {
-    val ink = if (!l.trouble) tone.muted else if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else tone.halo ?: look.ground
+    val ink = if (l.trouble) reverse else tone.muted
     // 乱れているときだけ地を敷く。平常のときも同じだけ内側に置き、大きさと位置をそろえる。
     val inset = Modifier.padding(horizontal = cell * 0.08f, vertical = cell * 0.01f)
     Box((if (l.trouble) Modifier.background(tone.ink) else Modifier).then(inset)) { Words(l.headline, size, ink, align = align, fit = fit, least = NEWS_LEAST) }

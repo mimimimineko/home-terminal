@@ -76,12 +76,13 @@ class AppTest {
     fun screensAreReorderedByDraggingAndMotionsArePreviewed() {
         openControls()
         compose.onNodeWithText("配置を変える").performClick()
-        compose.onNodeWithText("この画面").performClick()
+        compose.onNodeWithText("画面").performClick()
         val order = { app.config.value!!.board.scenes.first { it.id == "day" }.screens }
         val before = order().map { it.id }
-        compose.onNodeWithText("画面1").performTouchInput {
+        compose.onAllNodesWithText("画面1")[0].performTouchInput {
             down(center)
-            repeat(12) { moveBy(Offset(width / 8f, 0f)) }
+            advanceEventTime(800)
+            repeat(12) { moveBy(Offset(width / 12f, 0f)) }
             up()
         }
         compose.waitUntil(5_000) { order().map { it.id } == listOf(before[1], before[0], before[2]) }
@@ -235,7 +236,7 @@ class AppTest {
         compose.onNodeWithText("路線のリストを編集").performScrollTo().performClick()
         compose.onNodeWithText("路線のリスト").assertIsDisplayed()
         compose.onNodeWithText("配置に戻る").performClick()
-        compose.onNodeWithText("＋ 項目を足す").assertIsDisplayed()
+        compose.onNodeWithText("やり直す").assertIsDisplayed()
     }
 
     @Test
@@ -282,5 +283,56 @@ class AppTest {
         compose.onRoot().captureRoboImage("build/screens/settings-phone-train.png")
         compose.onNodeWithText("一覧へ").performClick()
         compose.onNodeWithText("天気と地域").assertIsDisplayed()
+    }
+
+    /** 電車の知らせ方を変え、見本で試し、路線ごとに止める。 */
+    @Test
+    fun trainAlertsAreChosenAndTried() {
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        page("電車")
+        compose.onNodeWithText("知らせ方を変える").performScrollTo().performClick()
+        compose.onNodeWithText("電車: 運休・見合わせ").performScrollTo()
+        compose.onRoot().captureRoboImage("build/screens/settings-alert-train.png")
+        compose.onNodeWithText("運休・見合わせを試しに出す").performScrollTo().performClick()
+        compose.onNodeWithText("見本線 運転見合わせ", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/train-trial.png")
+        compose.onNodeWithText("確認した").performClick()
+        compose.onAllNodesWithText("大江戸線")[0].performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.trainAlerts.muted == setOf("odpt.Railway:Toei.Oedo") }
+        compose.onNodeWithText("決めた時間だけ知らせる").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.trainAlerts.timed }
+        compose.onRoot().captureRoboImage("build/screens/settings-alert-time.png")
+    }
+
+    @Test
+    fun settingsCanBeSearchedAndExamplesSeen() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        compose.onNodeWithText("設定を探す").performTextInput("傘")
+        compose.onNodeWithText("明るさと消灯").assertDoesNotExist()
+        compose.onNodeWithText("表示の例").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screens/settings-examples.png")
+        compose.onNodeWithText("雪になるとき").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("電車の運行状況").performScrollTo().performClick()
+        compose.onNodeWithText("止まっているとき").performScrollTo().assertIsDisplayed()
+    }
+
+    /** ひな形を選ぶと置き換わって保存され、元に戻せる。 */
+    @Test
+    fun aTemplateIsChosenFromTheGallery() {
+        openControls()
+        compose.onNodeWithText("配置を変える").performClick()
+        val before = app.config.value!!.board
+        compose.onNodeWithText("ひな形").performClick()
+        compose.onNodeWithText("一覧から選ぶ").performClick()
+        compose.onNodeWithText("お出かけ前確認").performClick()
+        compose.onNodeWithText("いまの画面と置き換える").performClick()
+        compose.waitUntil(5_000) { app.config.value!!.board != before }
+        compose.onNodeWithContentDescription("お出かけ前の確認").assertIsDisplayed()
+        compose.onNodeWithText("元に戻す").performClick()
+        compose.waitUntil(5_000) { app.config.value!!.board == before }
     }
 }

@@ -44,6 +44,13 @@ fun ItemScope.PhoneNext() {
     }
 }
 
+/** スマホとつながっているかだけを出す。 */
+@Composable
+fun ItemScope.PhoneLinkOnly() {
+    val p = data.phone ?: return Notice("スマホの目覚まし", "設定でつなげます")
+    Titled("スマホ") { Big(p.short, Modifier.weight(1f), numbers = false, max = cell * 0.7f) }
+}
+
 val BoardData.phoneBadge: Boolean
     get() = phone != null && when (settings.phone.sign) {
         PhoneSign.ALWAYS -> true

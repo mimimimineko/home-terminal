@@ -70,15 +70,31 @@ data class TrainStatus(val normal: Boolean, val headline: String, val detail: St
 data class TrainState(val lines: Map<String, Feed<TrainStatus>> = emptyMap())
 
 class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String = { it.url }) {
-    /** [lines] は同じ会社の路線。届いた中に路線がなければ「情報なし」にし、平常とは言わない。 */
+    /** [lines] は同じ会社の路線。届いた中に路線がなければ「情報なし」にし、平常とは言わない。乱れたときだけ情報を出す路線もある。 */
     suspend fun status(operator: TrainOperator, lines: List<TrainLine>, token: String?, now: Instant): Map<String, TrainStatus> {
-        val all = ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
-            .filter { info -> info.valid?.instant()?.isBefore(now) != true }
+        val all = information(operator, token)
         // 京急や西武は路線ごとに分けず、会社全体で1件だけを出す。
-        val whole = all.firstOrNull { it.railway == null }
-        return lines.associate { line ->
-            line.id to (all.filter { it.railway == line.id }.maxByOrNull { it.date.orEmpty() } ?: whole).let { it?.read() ?: UNKNOWN }
-        }
+        val whole = all.filter { it.railway == null }
+        return lines.associate { line -> line.id to sum(all.filter { it.railway == line.id }.ifEmpty { whole }, now) }
+    }
+
+    /** 1つの路線の情報をまとめる。上りと下りで分かれて届くことがあるので、どれかが乱れていれば乱れとして伝える。 */
+    private fun sum(all: List<Information>, now: Instant): TrainStatus {
+        if (all.isEmpty()) return UNKNOWN
+        val latest = all.groupBy { it.id to it.direction }.values.map { same -> same.maxBy { it.date?.instant() ?: Instant.MIN }.read() }
+        // 期限が切れたものしかなければ、期限を残して返す。画面では「不明」になる。
+        val valid = latest.filter { it.until?.isBefore(now) != true }.ifEmpty { return UNKNOWN.copy(until = latest.mapNotNull { it.until }.maxOrNull()) }
+        val worst = valid.maxBy { TrainLevel.of(it)?.ordinal ?: if (it.normal) -2 else -1 }
+        if (worst.normal || valid.size == 1) return worst
+        val troubled = valid.filter { TrainLevel.of(it) != null }.ifEmpty { listOf(worst) }.sortedByDescending { TrainLevel.of(it) }
+        return worst.copy(detail = troubled.map { it.detail }.filter { it.isNotEmpty() }.distinct().joinToString(" "), at = troubled.mapNotNull { it.at }.minOrNull(), until = troubled.mapNotNull { it.until }.minOrNull())
+    }
+
+    /** 仕様では、当てはまるデータがないときに空の一覧か404が返る。 */
+    private suspend fun information(operator: TrainOperator, token: String?): List<Information> = try {
+        ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
+    } catch (e: SourceException) {
+        if (e.code == 404) emptyList() else throw e
     }
 
     /** つながるかを、実際に使う2種類のデータで確かめる。つながらなければ理由を投げる。 */
@@ -89,7 +105,7 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
             TrainDesk.OPEN -> TrainOperator.TOEI
         }
         val lines = lines(operator, token).size
-        val news = ask(desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }.size
+        val news = information(operator, token).size
         if (lines == 0 && news == 0) throw SourceException("つながりましたが、${operator.label}のデータが届きません")
         return "${operator.label}の路線 $lines、運行情報 ${news}件"
     }
@@ -109,7 +125,9 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
 
     @Serializable
     private data class Information(
+        @SerialName("owl:sameAs") val id: String? = null,
         @SerialName("odpt:railway") val railway: String? = null,
+        @SerialName("odpt:railDirection") val direction: String? = null,
         @SerialName("odpt:trainInformationStatus") val status: JsonElement? = null,
         @SerialName("odpt:trainInformationText") val text: JsonElement? = null,
         @SerialName("dc:date") val date: String? = null,
@@ -133,7 +151,7 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         /** 「平常」と書いてあるときだけ平常とみなす。「平常運転に戻ったが遅れが残る」のような文は平常にしない。 */
         fun judge(status: String, text: String, at: Instant?): TrainStatus {
             val clean = text.replace(Regex("\\s+"), " ").trim()
-            val all = "$status $clean".replace(Regex("(遅延|遅れ|運休)(は|も)?(ありません|ございません|発生しておりません)"), "平常")
+            val all = "$status $clean".replace(Regex("(遅延|遅れ|運休)([・、や](遅延|遅れ|運休))*(など|等)?(に関する|についての|の)?(情報|お知らせ|影響)?(は|も)?(、|現在)*(ありません|ございません|発生し?て(い|お)?(り)?ません|出て(い|お)?(り)?ません)"), "平常")
             val trouble = Regex("遅れ|遅延|運休|見合|中止|運転変更|ダイヤ.{0,3}乱れ").containsMatchIn(all)
             if (!trouble && Regex("平常|通常(どおり|通り)").containsMatchIn(all)) return TrainStatus(true, "平常運転", clean.takeIf { it != "平常運転" }.orEmpty(), at)
             if (status.isBlank() && clean.isEmpty()) return UNKNOWN

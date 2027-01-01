@@ -51,6 +51,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.Alert
+import io.github.mimimimineko.luma.data.TrainLevel
+import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainStatus
+import io.github.mimimimineko.luma.data.trainAlert
 import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
@@ -76,9 +80,13 @@ data class AlertPlan(
     val blinkOnly get() = blink != null && shape == AlertShape.NONE
 
     companion object {
+        /** 監視のアラートと電車の知らせを合わせる。重さが同じなら、監視を先にする。 */
+        fun of(monitor: List<Alert>, trains: List<Alert>, settings: Settings, acknowledged: Set<String>): AlertPlan =
+            of((monitor + trains.sortedByDescending { it.train }).sortedByDescending { it.severity }, settings, acknowledged)
+
         /** [alerts] は重い順。 */
         fun of(alerts: List<Alert>, settings: Settings, acknowledged: Set<String> = emptySet()): AlertPlan {
-            fun Alert.sign() = settings.signOf(severity)
+            fun Alert.sign() = train?.let(settings.trainAlerts::signOf) ?: settings.signOf(severity)
             val waiting = alerts.filter { it.sign().visible && it.mark !in acknowledged }
             val full = waiting.filter { it.sign().shape == AlertShape.FULL }
             val shown = full.ifEmpty { waiting }
@@ -94,6 +102,15 @@ data class AlertPlan(
 /** 設定で知らせ方を試すときの見本。 */
 fun sampleAlert(severity: Severity, now: Instant) =
     Alert("sample", "これは試し表示です", "本物のアラートは、ここに名前と場所が出ます", severity, now, Source.ZABBIX)
+
+fun sampleTrain(level: TrainLevel, now: Instant) = trainAlert(
+    TrainLine("sample", "見本線", ""),
+    when (level) {
+        TrainLevel.STOP -> TrainStatus(false, "運転見合わせ", "これは試し表示です。本物の知らせでは、ここに理由や見込みが出ます", now)
+        TrainLevel.DELAY -> TrainStatus(false, "遅延", "これは試し表示です。本物の知らせでは、ここに理由や遅れの時間が出ます", now)
+        TrainLevel.NOTICE -> TrainStatus(false, "お知らせ", "これは試し表示です。本物の知らせでは、ここに内容が出ます", now)
+    },
+)!!
 
 /** 端末の設定で動きを止めていないか。 */
 @Composable
@@ -148,16 +165,20 @@ fun AlertFrame(plan: AlertPlan, data: BoardData, onAcknowledge: () -> Unit, cont
     }
 }
 
-private fun ItemScope.since(a: Alert) = "${data.clockTime(a.since)}から" + if (data.monitorStale) "（更新が止まっています）" else ""
+/** いつからか。電車は乱れの始まりが分からないので、情報が作られた時刻を出す。 */
+private fun ItemScope.since(a: Alert) = if (a.train != null) whenMade(a) else "${data.clockTime(a.since)}から" + if (data.monitorStale) "（更新が止まっています）" else ""
 
-private fun ItemScope.detail(a: Alert) = listOf(a.detail, since(a)).filter { it.isNotEmpty() }.joinToString("　")
+internal fun ItemScope.whenMade(a: Alert) = if (a.since == Instant.EPOCH) "" else "${data.clockTime(a.since)}時点"
+
+/** 電車は、長い本文が途中で切れても時点が残るように、時点を先に置く。 */
+private fun ItemScope.detail(a: Alert) = (if (a.train != null) listOf(since(a), a.detail) else listOf(a.detail, since(a))).filter { it.isNotEmpty() }.joinToString("　")
 
 private fun others(alerts: List<Alert>) = if (alerts.size > 1) "ほかに${alerts.size - 1}件: ${alerts[1].title}" else null
 
 /** 重さを、地の色と逆の札で出す。 */
 @Composable
-private fun ItemScope.Badge(severity: Severity, size: Dp) = Box(Modifier.background(alertInk).padding(horizontal = size * 0.35f, vertical = size * 0.12f)) {
-    Words(severity.label, size, colorOf(severity))
+private fun ItemScope.Badge(alert: Alert, size: Dp) = Box(Modifier.background(alertInk).padding(horizontal = size * 0.35f, vertical = size * 0.12f)) {
+    Words(alert.label, size, colorOf(alert.severity))
 }
 
 /** L字の縦の帯。 */
@@ -166,7 +187,8 @@ private fun ItemScope.Side(alerts: List<Alert>, portrait: Boolean, onAcknowledge
     Column(modifier.padding(top = cell * 0.4f, bottom = cell * 0.15f, start = cell * 0.1f, end = cell * 0.1f), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // テレビのL字にならって縦に書く。
-            for (c in alerts.first().severity.label) Words("$c", cell * if (portrait) 0.7f else 1.1f, align = TextAlign.Center)
+            val label = alerts.first().let { if (it.train == null) it.label else if (it.train == TrainLevel.STOP) "運休" else it.train.label }
+            for (c in label) Words("$c", cell * (if (portrait) 0.7f else 1.1f) * minOf(1f, 3f / label.length), align = TextAlign.Center)
             if (!portrait) Words(since(alerts.first()), cell * 0.32f, align = TextAlign.Center, lines = 3)
         }
         if (!portrait) Confirm(onAcknowledge)
@@ -192,9 +214,9 @@ private fun ItemScope.Foot(alerts: List<Alert>, portrait: Boolean, onAcknowledge
 private fun ItemScope.Banner(alerts: List<Alert>, portrait: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
     Row(modifier.padding(horizontal = cell * 0.35f, vertical = cell * 0.1f), Arrangement.spacedBy(cell * 0.3f), Alignment.CenterVertically) {
         val main = alerts.first()
-        if (!portrait) Badge(main.severity, cell * 0.5f)
+        if (!portrait) Badge(main, cell * 0.5f)
         Column(Modifier.weight(1f), Arrangement.spacedBy(cell * 0.04f)) {
-            Words(if (portrait) "${main.severity.label}: ${main.title}" else main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            Words(if (portrait && main.train == null) "${main.label}: ${main.title}" else main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
             val more = others(alerts)
             if (portrait) {
                 Words(detail(main), cell * 0.3f)
@@ -208,9 +230,9 @@ private fun ItemScope.Banner(alerts: List<Alert>, portrait: Boolean, onAcknowled
 @Composable
 private fun ItemScope.Ticker(alerts: List<Alert>, moving: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
     Row(modifier.padding(horizontal = cell * 0.2f), Arrangement.spacedBy(cell * 0.25f), Alignment.CenterVertically) {
-        Badge(alerts.first().severity, cell * 0.38f)
+        Badge(alerts.first(), cell * 0.38f)
         val rest = alerts.size - TICKER_ALERTS
-        val text = alerts.take(TICKER_ALERTS).mapIndexed { i, a -> (if (i == 0) "" else "【${a.severity.label}】") + "${a.title}　${detail(a)}" }
+        val text = alerts.take(TICKER_ALERTS).mapIndexed { i, a -> (if (i == 0) "" else "【${a.label}】") + "${a.title}　${detail(a)}" }
             .joinToString("　　　") + if (rest > 0) "　　　ほかに${rest}件" else ""
         if (!moving) Words(text, cell * 0.42f, modifier = Modifier.weight(1f))
         else Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), Alignment.CenterStart) { Crawl(text) }
