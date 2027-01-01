@@ -43,6 +43,13 @@ class Poller(private val interval: Duration, private val wake: Flow<Unit>) {
     }
 }
 
+/** 設定画面から接続を確かめられる相手。 */
+sealed interface CheckTarget {
+    data object Weather : CheckTarget
+    data class Trains(val desk: TrainDesk) : CheckTarget
+    data class Monitor(val source: Source) : CheckTarget
+}
+
 class DataRepository(
     private val scope: CoroutineScope,
     private val settings: Flow<Settings>,
@@ -51,6 +58,7 @@ class DataRepository(
     private val openMeteo: OpenMeteo,
     private val clock: Clock = Clock.systemUTC(),
     val odpt: OdptTrains = OdptTrains(http),
+    private val trainLines: Flow<List<TrainLine>> = settings.map { it.trains },
 ) {
     private val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val secretsVersion = MutableStateFlow(0)
@@ -65,7 +73,7 @@ class DataRepository(
     val trains: StateFlow<TrainState> = _trains
 
     fun start() {
-        scope.launch { combine(settings.map { it.trains }.distinctUntilChanged(), secretsVersion) { t, _ -> t }.collectLatest(::pollTrains) }
+        scope.launch { combine(trainLines.distinctUntilChanged { a, b -> a.map { it.id } == b.map { it.id } }, secretsVersion) { t, _ -> t }.collectLatest(::pollTrains) }
         scope.launch { settings.map { it.place }.distinctUntilChanged().collectLatest(::pollWeather) }
         scope.launch { settings.map { it.monitorFirst }.distinctUntilChanged().collect { first -> _monitor.update { it.copy(first = first) } } }
         scope.launch {
@@ -84,6 +92,14 @@ class DataRepository(
     fun source(kind: Source, server: Server): MonitorSource = when (kind) {
         Source.GRAFANA -> GrafanaSource(http.trusting(server.certificate), server.url, secrets.token(kind))
         Source.ZABBIX -> ZabbixSource(http.trusting(server.certificate), server.url, secrets.token(kind))
+    }
+
+    /** つながるかをその場で確かめる。つながれば伝える言葉を返し、だめなら理由を投げる。 */
+    suspend fun check(target: CheckTarget, now: Settings): String = when (target) {
+        CheckTarget.Weather -> openMeteo.forecast(now.place).let { "${now.place.name}の天気が届きました" }
+        is CheckTarget.Trains -> odpt.check(target.desk, target.desk.secret?.let(secrets::token))
+        is CheckTarget.Monitor -> source(target.source, if (target.source == Source.GRAFANA) now.grafana else now.zabbix).status()
+            .let { s -> "アラート ${s.alerts.size}件" + (s.watched?.let { "、見張っている項目 $it" } ?: "") }
     }
 
     private suspend fun pollWeather(place: Place) {

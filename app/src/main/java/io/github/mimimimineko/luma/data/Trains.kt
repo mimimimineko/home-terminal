@@ -13,7 +13,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** 運行状況を出す路線。[id] は公共交通オープンデータセンターの路線の名前。 */
 @Serializable
-data class TrainLine(val id: String, val name: String, val operator: String) {
+data class TrainLine(
+    val id: String,
+    val name: String,
+    val operator: String,
+    /** 路線記号（JK など）。空なら [LineMarks] の控えを使う。 */
+    val code: String = "",
+    /** 路線カラー。「#00B2E5」の形。空なら [LineMarks] の控えを使う。 */
+    val color: String = "",
+) {
     companion object {
         val KEIHIN_TOHOKU = TrainLine("odpt.Railway:JR-East.KeihinTohokuNegishi", "京浜東北線", "JR-East")
 
@@ -71,9 +79,22 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         }
     }
 
+    /** つながるかを、実際に使う2種類のデータで確かめる。つながらなければ理由を投げる。 */
+    suspend fun check(desk: TrainDesk, token: String?): String {
+        val operator = when (desk) {
+            TrainDesk.CHALLENGE -> TrainOperator.JR_EAST
+            TrainDesk.STANDARD -> TrainOperator.TOKYO_METRO
+            TrainDesk.OPEN -> TrainOperator.TOEI
+        }
+        val lines = lines(operator, token).size
+        val news = ask(desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }.size
+        if (lines == 0 && news == 0) throw SourceException("つながりましたが、${operator.label}のデータが届きません")
+        return "${operator.label}の路線 $lines、運行情報 ${news}件"
+    }
+
     suspend fun lines(operator: TrainOperator, token: String?): List<TrainLine> =
         ask(operator.desk, "odpt:Railway", operator.id, token) { LumaJson.decodeFromString<List<Railway>>(it) }
-            .map { TrainLine(it.id, it.names.words() ?: it.title ?: it.id.substringAfterLast('.'), operator.id) }
+            .map { TrainLine(it.id, it.names.words() ?: it.title ?: it.id.substringAfterLast('.'), operator.id, it.code.orEmpty(), it.color?.takeIf { c -> parseColor(c) != null }.orEmpty()) }
 
     private suspend fun <T> ask(desk: TrainDesk, kind: String, operator: String, token: String?, parse: (String) -> T): T {
         val address = (url(desk) + kind).toHttpUrl().newBuilder()
@@ -100,6 +121,8 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         @SerialName("owl:sameAs") val id: String,
         @SerialName("dc:title") val title: String? = null,
         @SerialName("odpt:railwayTitle") val names: JsonElement? = null,
+        @SerialName("odpt:lineCode") val code: String? = null,
+        @SerialName("odpt:color") val color: String? = null,
     )
 
     companion object {

@@ -3,12 +3,28 @@ package io.github.mimimimineko.luma
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.OdptTrains
+import io.github.mimimimineko.luma.data.SourceException
+import io.github.mimimimineko.luma.data.TrainDesk
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOperator
+import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
+import io.github.mimimimineko.luma.data.argb
+import io.github.mimimimineko.luma.data.parseColor
+import io.github.mimimimineko.luma.data.sign
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.LumaConfig
+import io.github.mimimimineko.luma.model.Scene
+import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.contrast
+import io.github.mimimimineko.luma.ui.item.linesFor
+import io.github.mimimimineko.luma.ui.item.readable
 import io.github.mimimimineko.luma.ui.item.trainWords
+import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlinx.coroutines.test.runTest
@@ -118,5 +134,55 @@ class TrainsTest {
         assertEquals("平常運転", at(3).trainWords().single().headline)
         assertEquals("不明", at(30).trainWords().single().headline)
         assertEquals("確認中", base.trainWords().first().headline)
+    }
+
+    /** 2027年1月1日の都営の一覧にあった値。荒川線には色がない。 */
+    @Test
+    fun linesBringTheirSignsAndColors() = runTest {
+        reply(
+            """[{"owl:sameAs":"odpt.Railway:Toei.Oedo","dc:title":"大江戸線","odpt:lineCode":"E","odpt:color":"#CF3366"},
+            {"owl:sameAs":"odpt.Railway:Toei.Arakawa","dc:title":"東京さくらトラム（都電荒川線）","odpt:lineCode":"SA"}]""",
+        )
+        val (oedo, arakawa) = odpt.lines(TrainOperator.TOEI, null)
+        assertEquals("E" to 0xFFCF3366.toInt(), oedo.sign to oedo.argb)
+        assertEquals("SA" to null, arakawa.sign to arakawa.argb)
+        assertEquals("前の版で選んだ路線にも色が付く", 0xFFCF3366.toInt(), TrainLine.OPEN.first().argb)
+        assertEquals("自分で選んだ色が勝つ", 0xFF123456.toInt(), oedo.copy(color = "#123456").argb)
+    }
+
+    @Test
+    fun aTokenIsCheckedBeforeUse() = runTest {
+        reply("""[{"owl:sameAs":"odpt.Railway:JR-East.Yamanote","dc:title":"山手線"}]""")
+        reply("""[{"odpt:railway":"${yamanote.id}"}]""")
+        assertEquals("JR東日本の路線 1、運行情報 1件", odpt.check(TrainDesk.CHALLENGE, "good"))
+        assertEquals("good", server.takeRequest().url.queryParameter("acl:consumerKey"))
+        server.enqueue(MockResponse(code = 403))
+        val error = try {
+            odpt.check(TrainDesk.CHALLENGE, "bad")
+        } catch (e: SourceException) {
+            e.message!!
+        }
+        assertTrue(error, "トークンが正しくない" in error)
+    }
+
+    /** 枠ごとの路線。リストにない路線も、取りに行く先に入る。 */
+    @Test
+    fun aFrameHasItsOwnLines() {
+        val options = mapOf(TrainOptions.LINES to TrainOptions.write(listOf(keihin, TrainLine.OPEN.first())))
+        val base = Samples.data()
+        assertEquals("選ばなければリストの全部", TrainLine.OPEN, base.linesFor(emptyMap()))
+        val painted = TrainLine.OPEN.first().copy(color = "#000001")
+        val data = base.copy(settings = base.settings.copy(trains = listOf(painted)))
+        assertEquals("リストで変えた色は枠にも届く", listOf(keihin, painted), data.linesFor(options))
+        assertEquals("壊れた値ならリストの全部", listOf(painted), data.linesFor(mapOf(TrainOptions.LINES to "?")))
+        val board = Board(scenes = listOf(Scene("day", "昼", 0, listOf(Screen("s", listOf(Item("a", "train", 0, 0, 3, 2, options = options)))))))
+        assertEquals(listOf("大江戸線", "新宿線", "京浜東北線"), LumaConfig(board, Settings()).trainLines.map { it.name })
+    }
+
+    @Test
+    fun lineColorsStayReadableAsText() {
+        for (ground in listOf(Color.White, Color.Black, Color(0xFF1A659C), Color(0xFFF6B548))) for (hex in listOf("#FFD700", "#9ACD32", "#0070B9", "#808080", "#CF3366")) {
+            assertTrue("$hex", contrast(readable(Color(parseColor(hex)!!), ground), ground) >= 3.2f)
+        }
     }
 }

@@ -5,9 +5,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import io.github.mimimimineko.luma.ui.theme.Tone
 import java.time.Clock
 import java.time.Instant
 import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
 
 /** 項目が読める情報のすべて。now は分単位で進む。 */
 data class BoardData(
@@ -69,7 +71,10 @@ class ItemScope(val data: BoardData, val item: Item, val look: Look, val tone: T
 @Composable
 fun Dp.text(): TextUnit = with(LocalDensity.current) { this@text.toSp() }
 
-/** 決まった大きさの文字。入りきらなければ縮める。 */
+/**
+ * 決まった大きさの文字。入りきらなければ縮める。
+ * [fit] に表のほかの行や入れ替わる先の文字を渡すと、その全部が入る大きさにそろえる。[least] は縮める下限。
+ */
 @Composable
 fun ItemScope.Words(
     text: String,
@@ -79,17 +84,19 @@ fun ItemScope.Words(
     align: TextAlign = TextAlign.Start,
     modifier: Modifier = Modifier,
     lines: Int = 1,
+    fit: List<String> = emptyList(),
+    least: Float = 0.5f,
 ) {
     val max = size.text()
+    val style = style(color, bold, align, numbers = false, lineHeight = 1.2f)
     BasicText(
-        text, modifier,
-        style = style(color, bold, align, numbers = false, lineHeight = 1.2f),
+        text, modifier, style = style,
         maxLines = lines, softWrap = lines > 1, overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = max * 0.5f, maxFontSize = max, stepSize = max * 0.05f),
+        autoSize = SteadySize(max * least, max, 20, rememberWidest(fit, style)),
     )
 }
 
-/** 与えられた場所いっぱいまで大きくする文字。 */
+/** 与えられた場所いっぱいまで大きくする文字。[fit] は、いずれ同じ場所に出る文字。 */
 @Composable
 fun ItemScope.Big(
     text: String,
@@ -98,14 +105,30 @@ fun ItemScope.Big(
     color: Color = tone.ink,
     max: Dp = cell * 6,
     align: TextAlign = TextAlign.Start,
+    fit: List<String> = emptyList(),
 ) {
     val top = max.text()
+    val style = style(color, bold = true, align, numbers, lineHeight = if (numbers) 0.9f else 1.15f)
     BasicText(
-        text, modifier.fillMaxWidth(),
-        style = style(color, bold = true, align, numbers, lineHeight = if (numbers) 0.9f else 1.15f),
+        text, modifier.fillMaxWidth(), style = style,
         maxLines = 1, softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = top * 0.03f, maxFontSize = top, stepSize = top * 0.006f),
+        autoSize = SteadySize(top * 0.03f, top, 160, rememberWidest(fit, style)),
     )
+}
+
+/** 時刻の大きさを決める見本。1けたの時から2けたの時に変わっても、大きさが変わらない。 */
+internal const val WIDEST_TIME = "00:00"
+
+/** 秒ごとに進む時刻。順に入れ替えるものがなければ動かさない。 */
+@Composable
+internal fun rememberSeconds(needed: Boolean): State<Long> {
+    val clock = LocalClock.current
+    return produceState(clock.instant().epochSecond, clock, needed) {
+        while (needed) {
+            value = clock.instant().epochSecond
+            delay(1000L - clock.millis() % 1000)
+        }
+    }
 }
 
 private fun ItemScope.style(color: Color, bold: Boolean, align: TextAlign, numbers: Boolean, lineHeight: Float) = TextStyle(
@@ -116,7 +139,8 @@ private fun ItemScope.style(color: Color, bold: Boolean, align: TextAlign, numbe
     lineHeight = lineHeight.em,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     platformStyle = PlatformTextStyle(includeFontPadding = false),
-    fontFeatureSettings = "tnum",
+    // 字詰めをすると、となりの数字によって位置が変わる。
+    fontFeatureSettings = "'tnum', 'kern' 0",
 )
 
 /** 名前を上に、中身を残り全部に置く。1行しかない項目では名前を省く。 */

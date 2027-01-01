@@ -82,7 +82,7 @@ fun Takeover(alerts: List<Alert>, data: BoardData, onAcknowledge: () -> Unit) {
             }
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = cell * 0.5f), Arrangement.spacedBy(cell * 0.6f), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    lower.Big("%d:%02d".format(data.now.hour, data.now.minute), max = cell * 1.9f)
+                    lower.Big("%d:%02d".format(data.now.hour, data.now.minute), max = cell * 1.9f, fit = listOf("00:00"))
                 }
                 Column(Modifier.weight(1f)) {
                     data.weather.value?.takeIf { !data.weatherStale }?.let { lower.Words("${it.temperature.toInt()}° ${it.sky.label}", cell * 0.4f) }

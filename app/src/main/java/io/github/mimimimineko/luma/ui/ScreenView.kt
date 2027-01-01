@@ -13,7 +13,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +40,7 @@ import io.github.mimimimineko.luma.model.ShowWhen
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.ItemScope
-import io.github.mimimimineko.luma.ui.item.LocalClock
+import io.github.mimimimineko.luma.ui.item.rememberSeconds
 import io.github.mimimimineko.luma.ui.motion.LocalSide
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
@@ -54,7 +53,6 @@ import io.github.mimimimineko.luma.ui.theme.Tone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 
 fun moodOf(screen: Screen, index: Int, data: BoardData, portrait: Boolean = false): Mood {
     val clock = screen.items.firstOrNull { it.kind == "clock" }
@@ -72,21 +70,9 @@ fun moodOf(screen: Screen, index: Int, data: BoardData, portrait: Boolean = fals
 
 /** 「変化があるときだけ」の枠では、いま出すべきものだけが残る。 */
 private fun Item.facesNow(data: BoardData): List<Face> =
-    if (showWhen == ShowWhen.ALWAYS) faces else faces.filter { ItemKinds.of(it.kind)?.notable?.invoke(data) != false }
+    if (showWhen == ShowWhen.ALWAYS) faces else faces.filter { ItemKinds.of(it.kind)?.notable?.invoke(data, it.options) != false }
 
 fun Item.shown(data: BoardData): Boolean = facesNow(data).isNotEmpty()
-
-/** 秒ごとに進む時刻。入れ替わる枠がなければ動かさない。 */
-@Composable
-private fun rememberSeconds(needed: Boolean): State<Long> {
-    val clock = LocalClock.current
-    return produceState(clock.instant().epochSecond, clock, needed) {
-        while (needed) {
-            value = clock.instant().epochSecond
-            delay(1000L - clock.millis() % 1000)
-        }
-    }
-}
 
 /** 枠の中に、いま見せるもの。 */
 @Composable

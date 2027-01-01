@@ -56,10 +56,12 @@ fun formatValue(value: Double): String = when {
     else -> String.format(Locale.ROOT, "%.1f", value)
 }
 
-private fun Series.text(): String {
-    val gap = if (unit.isEmpty() || unit == "%") "" else " "
-    return last?.let { formatValue(it) + gap + unit } ?: "データなし"
-}
+private fun Series.text(value: Double): String = formatValue(value) + (if (unit.isEmpty() || unit == "%") "" else " ") + unit
+
+private fun Series.text(): String = last?.let { text(it) } ?: "データなし"
+
+/** このところ出た値のうち長いもの。けた数が変わっても大きさを変えないために使う。 */
+private fun Series.longest(): List<String> = points.map { text(it.value) }.distinct().sortedByDescending { it.length }.take(3)
 
 @Composable
 fun ItemScope.MonitorWords() {
@@ -86,8 +88,8 @@ fun ItemScope.AlertList() {
                     Words(a.severity.label, small, if (tone.fill.alpha > 0.5f) tone.fill.copy(alpha = 1f) else tone.halo ?: look.ground)
                 }
                 Column(Modifier.weight(1f)) {
-                    Words(a.title, normal)
-                    if (item.h >= 4) Words(a.detail, small, tone.muted, bold = false)
+                    Words(a.title, normal, fit = alerts.take(rows).map { it.title }, least = 0.8f)
+                    if (item.h >= 4) Words(a.detail, small, tone.muted, bold = false, fit = alerts.take(rows).map { it.detail }, least = 0.8f)
                 }
                 Words(data.clockTime(a.since), small, tone.muted, bold = false)
             }
@@ -109,7 +111,7 @@ private fun ItemScope.WithSeries(content: @Composable ItemScope.(Series, String)
 fun ItemScope.MetricLine() = WithSeries { series, label ->
     Titled(label) {
         Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(cell * 0.2f), Alignment.CenterVertically) {
-            Words(series.text(), cell * 0.62f, modifier = Modifier.weight(1f))
+            Words(series.text(), cell * 0.62f, modifier = Modifier.weight(1f), fit = series.longest())
             LineChart(series.points.map { it.value }, tone.ink, Modifier.weight(1.5f).fillMaxSize().padding(vertical = cell * 0.1f))
         }
     }
@@ -117,7 +119,7 @@ fun ItemScope.MetricLine() = WithSeries { series, label ->
 
 @Composable
 fun ItemScope.MetricNumber() = WithSeries { series, label ->
-    Titled(label) { Big(series.text(), Modifier.weight(1f), numbers = false, max = cell * 1.4f) }
+    Titled(label) { Big(series.text(), Modifier.weight(1f), numbers = false, max = cell * 1.4f, fit = series.longest()) }
 }
 
 /** 0 から 100 の割合として円で出す。% の値に向く。 */
@@ -133,7 +135,7 @@ fun ItemScope.MetricRing() = WithSeries { series, label ->
                 drawArc(tone.ink.copy(alpha = 0.2f), 0f, 360f, false, corner, Size(d, d), style = Stroke(line))
                 drawArc(tone.ink, -90f, 360f * share, false, corner, Size(d, d), style = Stroke(line))
             }
-            Words(series.text(), cell * 0.4f, align = TextAlign.Center)
+            Words(series.text(), cell * 0.4f, align = TextAlign.Center, fit = series.longest())
         }
     }
 }

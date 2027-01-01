@@ -2,7 +2,9 @@ package io.github.mimimimineko.luma.ui.item
 
 import androidx.compose.runtime.Composable
 import io.github.mimimimineko.luma.data.RainWords
+import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.ui.theme.Look
 
 class ItemView(val id: String, val label: String, val content: @Composable ItemScope.() -> Unit)
 
@@ -15,6 +17,18 @@ sealed interface ItemOption {
 
     /** 設定で登録した監視の値から選ぶ。 */
     data class MetricChoice(override val key: String, override val label: String) : ItemOption
+
+    /** 決まった中から1つ選ぶ。[views] があれば、その見せ方のときだけ意味がある。 */
+    data class Choice(
+        override val key: String,
+        override val label: String,
+        val choices: List<Pair<String, String>>,
+        val views: Set<String>? = null,
+        val default: (Look) -> String,
+    ) : ItemOption
+
+    /** この枠に出す路線。 */
+    data class Lines(override val key: String, override val label: String) : ItemOption
 }
 
 /** 画面に置ける項目の種類。増やすときは1つ作って [ItemKinds.all] に並べる。 */
@@ -27,7 +41,7 @@ class ItemKind(
     val views: List<ItemView>,
     val options: List<ItemOption> = emptyList(),
     /** 「変化があるときだけ」を選んだとき、いま出すべきか。null ならその条件を選べない。 */
-    val notable: ((BoardData) -> Boolean)? = null,
+    val notable: ((BoardData, Map<String, String>) -> Boolean)? = null,
 ) {
     fun view(id: String): ItemView = views.firstOrNull { it.id == id } ?: views.first()
 }
@@ -72,7 +86,7 @@ object ItemKinds {
         ItemKind(
             "rain", "雨の予報", "天気", 5, 2,
             listOf(ItemView("bars", "棒") { RainBars() }, ItemView("words", "ことば") { RainText() }),
-            notable = { d -> !d.weatherStale && d.weather.value?.let { RainWords.expected(it, d.now.toLocalDateTime()) } == true },
+            notable = { d, _ -> !d.weatherStale && d.weather.value?.let { RainWords.expected(it, d.now.toLocalDateTime()) } == true },
         ),
         ItemKind(
             "sun", "日の出と日の入り", "天気", 4, 2,
@@ -80,23 +94,33 @@ object ItemKinds {
         ),
         ItemKind(
             "train", "電車の運行状況", "電車", 5, 2,
-            listOf(ItemView("board", "一覧") { TrainBoard() }),
-            notable = { d -> d.trainWords().any { it.trouble } },
+            listOf(
+                ItemView("board", "一覧") { TrainBoard() },
+                ItemView("pages", "一覧を順に送る") { TrainPages() },
+                ItemView("one", "1路線ずつ順に") { TrainOne() },
+            ),
+            options = listOf(
+                ItemOption.Lines(TrainOptions.LINES, "出す路線"),
+                ItemOption.Choice(TrainOptions.SECONDS, "順に送る間隔", listOf(5, 10, 20, 30, 60).map { "$it" to if (it == 60) "1分" else "${it}秒" }, setOf("pages", "one")) { "10" },
+                ItemOption.Choice(TrainOptions.MARK, "路線の目印", LineSign.entries.map { it.id to it.label }) { LineSign.default(it).id },
+                ItemOption.Choice(TrainOptions.PAINT, "路線カラーを使うところ", LinePaint.entries.map { it.id to it.label }) { LinePaint.NONE.id },
+            ),
+            notable = { d, options -> d.trainWords(d.linesFor(options)).any { it.trouble } },
         ),
         ItemKind(
             "phone", "スマホの目覚まし", "時間", 4, 2,
             listOf(ItemView("next", "次のアラーム") { PhoneNext() }),
-            notable = { d -> d.phone?.trouble == true },
+            notable = { d, _ -> d.phone?.trouble == true },
         ),
         ItemKind(
             "monitor", "監視の状態", "監視", 3, 2,
             listOf(ItemView("words", "ことば") { MonitorWords() }),
-            notable = { d -> d.monitor.configured && (d.monitor.alerts.isNotEmpty() || d.monitorStale) },
+            notable = { d, _ -> d.monitor.configured && (d.monitor.alerts.isNotEmpty() || d.monitorStale) },
         ),
         ItemKind(
             "alerts", "アラート一覧", "監視", 5, 3,
             listOf(ItemView("list", "一覧") { AlertList() }),
-            notable = { d -> d.monitor.alerts.isNotEmpty() },
+            notable = { d, _ -> d.monitor.alerts.isNotEmpty() },
         ),
         ItemKind(
             "metric", "監視のグラフ", "監視", 4, 2,

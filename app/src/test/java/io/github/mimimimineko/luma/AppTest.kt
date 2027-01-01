@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.mimimimineko.luma.data.LumaJson
@@ -23,8 +24,11 @@ import io.github.mimimimineko.luma.link.Protocol
 import io.github.mimimimineko.luma.link.Request
 import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Source
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +46,12 @@ class AppTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val app get() = compose.activity.application as LumaApp
+
+    /** 設定の左の一覧から、ページを開く。 */
+    private fun page(name: String) {
+        compose.onAllNodesWithText(name)[0].performScrollTo().performClick()
+        compose.waitForIdle()
+    }
 
     private fun openControls() {
         compose.waitUntil(5_000) { app.config.value != null }
@@ -66,7 +76,7 @@ class AppTest {
     fun screensAreReorderedByDraggingAndMotionsArePreviewed() {
         openControls()
         compose.onNodeWithText("配置を変える").performClick()
-        compose.onNodeWithText("昼").performClick()
+        compose.onNodeWithText("この画面").performClick()
         val order = { app.config.value!!.board.scenes.first { it.id == "day" }.screens }
         val before = order().map { it.id }
         compose.onNodeWithText("画面1").performTouchInput {
@@ -114,6 +124,7 @@ class AppTest {
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         openControls()
         compose.onNodeWithText("設定").performClick()
+        page("スマホの目覚まし")
         compose.onNodeWithText("スマホとつなぐ").performClick()
         compose.waitUntil(5_000) { app.link.link.state.value.code != null }
         compose.onRoot().captureRoboImage("build/screens/settings-pair.png")
@@ -145,13 +156,27 @@ class AppTest {
     fun zabbixCanBePreferredAndLinesCanBeAdded() {
         openControls()
         compose.onNodeWithText("設定").performClick()
+        page("サーバーの監視")
+        app.updateSettings { it.copy(zabbix = Server("http://zabbix.test"), grafana = Server("http://grafana.test")) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("2つの監視の優先").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Zabbix")[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.monitorFirst == Source.ZABBIX }
         compose.onRoot().captureRoboImage("build/screens/settings-monitor.png")
-        compose.onNodeWithText("山手線").performScrollTo().performClick()
+        page("電車")
+        compose.onNodeWithText("＋ 路線を足す").performClick()
+        compose.onNodeWithText("JR東日本").performScrollTo().performClick()
+        compose.onNodeWithText("JY 山手線").performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("大江戸線", "新宿線", "山手線") }
         compose.onRoot().captureRoboImage("build/screens/settings-trains.png")
-        compose.onNodeWithText("このアプリについて").performScrollTo()
+        compose.onNodeWithContentDescription("山手線を上へ").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("大江戸線", "山手線", "新宿線") }
+        compose.onNodeWithContentDescription("新宿線をリストから外す").performClick()
+        compose.waitUntil(5_000) { app.settings.value.trains.size == 2 }
+        page("接続の確認")
+        compose.onNodeWithText("すべて確かめる").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("つながりません（", substring = true).fetchSemanticsNodes().size >= 3 }
+        compose.onRoot().captureRoboImage("build/screens/settings-connect.png")
+        page("このアプリについて")
         compose.onNodeWithText("問い合わせ先を開く").performScrollTo().assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/screens/settings-about.png")
     }
@@ -162,6 +187,7 @@ class AppTest {
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         openControls()
         compose.onNodeWithText("設定").performClick()
+        page("アラートの知らせ方")
         compose.onAllNodesWithText("L字")[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.criticalSign.shape == AlertShape.FRAME }
         compose.onNodeWithText("重大で画面のふちを点滅させる").performScrollTo().performClick()
@@ -173,5 +199,88 @@ class AppTest {
         compose.onNodeWithText("確認した").performClick()
         compose.onNodeWithText("本物のアラートは、ここに名前と場所が出ます").assertDoesNotExist()
         compose.onNodeWithText("Lumaの設定").assertExists()
+    }
+
+    /** 左上の角を引くと、右下はそのままで左上へ広がる。 */
+    @Test
+    fun theUpperLeftCornerCanBeDragged() {
+        openControls()
+        compose.onNodeWithText("配置を変える").performClick()
+        fun weekly() = app.config.value!!.board.scenes.first { it.id == "day" }.screens.first().items.first { it.kind == "weekly" }
+        val before = weekly()
+        compose.onNodeWithContentDescription("週間天気").performClick()
+        compose.onRoot().captureRoboImage("build/screens/editor-handles.png")
+        compose.onNodeWithContentDescription("左上へ大きさを変える").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -9f)) }
+            up()
+        }
+        compose.waitUntil(5_000) { weekly() != before }
+        assertTrue("${weekly()}", weekly().y < before.y && weekly().bottom == before.bottom && weekly().right == before.right)
+    }
+
+    /** 電車の枠で路線を選び、そこから設定へ行って、配置に戻る。 */
+    @Test
+    fun aTrainFrameChoosesItsLines() {
+        openControls()
+        compose.onNodeWithText("配置を変える").performClick()
+        compose.onNodeWithContentDescription("電車の運行状況").performClick()
+        compose.onNodeWithText("この枠で選ぶ").performClick()
+        compose.onNodeWithText("S 新宿線").performScrollTo().performClick()
+        fun names() = app.config.value!!.board.scenes.first { it.id == "day" }.screens.first().items.first { it.kind == "train" }.options["lines"].orEmpty()
+        compose.waitUntil(5_000) { "大江戸線" in names() && "新宿線" !in names() }
+        compose.onNodeWithText("1路線ずつ順に").performScrollTo().performClick()
+        compose.onNodeWithText("順に送る間隔").assertExists()
+        compose.onRoot().captureRoboImage("build/screens/editor-train.png")
+        compose.onNodeWithText("路線のリストを編集").performScrollTo().performClick()
+        compose.onNodeWithText("路線のリスト").assertIsDisplayed()
+        compose.onNodeWithText("配置に戻る").performClick()
+        compose.onNodeWithText("＋ 項目を足す").assertIsDisplayed()
+    }
+
+    @Test
+    fun layoutsCanBeSplitAndCopiedFromSettings() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        fun board() = app.config.value!!.board
+        assertEquals("day", board().allDay)
+        compose.onNodeWithText("時間帯で配置を分ける").performClick()
+        compose.waitUntil(5_000) { board().split }
+        val before = board()
+        compose.onAllNodesWithText("朝")[0].performScrollTo().performClick()
+        compose.onAllNodesWithText("夜")[1].performScrollTo().performClick()
+        compose.onRoot().captureRoboImage("build/screens/settings-board.png")
+        compose.onNodeWithText("「朝」の配置を「夜」へ上書き").performScrollTo().performClick()
+        compose.waitUntil(5_000) { board().scenes.last().screens.first().items.any { it.kind == "train" } }
+        compose.onNodeWithText("上書きする前に戻す").performScrollTo().performClick()
+        compose.waitUntil(5_000) { board() == before }
+    }
+
+    /** 通信できないとき、トークンは保存されず、理由が出る。 */
+    @Test
+    fun aTokenIsSavedOnlyAfterItWorks() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        page("電車")
+        compose.onAllNodesWithText("アクセストークン")[0].performScrollTo().performTextInput("abc")
+        compose.onAllNodesWithText("確かめて保存する")[0].performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("つながりません（", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertNull(app.secrets.token("ODPT_CHALLENGE"))
+        compose.onRoot().captureRoboImage("build/screens/settings-token.png")
+        compose.onNodeWithText("確かめずに保存する").performScrollTo().performClick()
+        assertEquals("abc", app.secrets.token("ODPT_CHALLENGE"))
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun settingsOnAPhoneOpenOnePageAtATime() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        compose.onRoot().captureRoboImage("build/screens/settings-phone.png")
+        page("電車")
+        compose.onNodeWithText("路線のリスト").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/settings-phone-train.png")
+        compose.onNodeWithText("一覧へ").performClick()
+        compose.onNodeWithText("天気と地域").assertIsDisplayed()
     }
 }

@@ -43,6 +43,9 @@ import kotlin.math.sin
 
 private fun Double.degrees() = "${roundToInt()}°"
 
+/** 気温が1けたから2けたになっても、氷点下になっても、大きさを変えないための見本。 */
+private val TEMPERATURES = listOf("00°", "-0°")
+
 /** 天気がまだ無い、または古いときの扱いをまとめる。古い値は時刻を添えて薄く出す。 */
 @Composable
 private fun ItemScope.WithWeather(title: String, content: @Composable ItemScope.(Weather, String) -> Unit) {
@@ -59,7 +62,7 @@ fun ItemScope.WeatherNow() = WithWeather("天気") { w, title ->
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         SkyIcon(w.sky, cell * 0.9f)
         Spacer(Modifier.width(cell * 0.16f))
-        Big(w.temperature.degrees(), Modifier.weight(0.62f), max = cell * 1.25f)
+        Big(w.temperature.degrees(), Modifier.weight(0.62f), max = cell * 1.25f, fit = TEMPERATURES)
         Column(Modifier.weight(1.15f)) {
             if (data.weatherStale) Words(title, small)
             Words(w.sky.label, normal)
@@ -75,7 +78,7 @@ fun ItemScope.WeatherDetail() = WithWeather("天気") { w, title ->
         Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SkyIcon(w.sky, cell * 1.3f)
             Spacer(Modifier.width(cell * 0.25f))
-            Big(w.temperature.degrees(), Modifier.weight(1f), max = cell * 2f)
+            Big(w.temperature.degrees(), Modifier.weight(1f), max = cell * 2f, fit = TEMPERATURES)
         }
         Words(if (data.weatherStale) title else "${w.sky.label}、${RainWords.of(w, data.now.toLocalDateTime())}", cell * 0.42f)
         if (today != null) Words("最高${today.high.degrees()} 最低${today.low.degrees()}", normal, tone.muted, bold = false)
@@ -106,10 +109,10 @@ fun ItemScope.HourlyTable() = WithWeather("これからの天気") { w, title ->
         if (data.weatherStale) Words(title, small)
         Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             for (h in hours) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Words("${h.time.hour}時", small, tone.muted, bold = false)
+                Words("${h.time.hour}時", small, tone.muted, bold = false, fit = listOf("00時"))
                 SkyIcon(h.sky, cell * 0.44f)
-                Words(h.temperature.degrees(), normal)
-                if (item.h >= 3) Words("${h.chance ?: 0}%", small, tone.muted, bold = false)
+                Words(h.temperature.degrees(), normal, fit = hours.map { it.temperature.degrees() })
+                if (item.h >= 3) Words("${h.chance ?: 0}%", small, tone.muted, bold = false, fit = listOf("100%"))
             }
         }
     }
@@ -135,13 +138,14 @@ fun ItemScope.Weekly() = WithWeather("週間天気") { w, title ->
     val days = w.days.filter { !it.date.isBefore(data.now.toLocalDate()) }.take(rows)
     Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly) {
         if (data.weatherStale) Words(title, small)
+        val temperatures = days.flatMap { listOf(it.high.degrees(), it.low.degrees()) }
         for (d in days) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val name = if (d.date == data.now.toLocalDate()) "今日" else "${d.date.dayOfMonth}日 ${d.date.shortWeekday()}"
-            Words(name, normal, modifier = Modifier.weight(1.25f))
+            Words(name, normal, modifier = Modifier.weight(1.25f), fit = listOf("00日 水"))
             SkyIcon(d.sky, cell * 0.4f)
-            Words("${d.chance ?: 0}%", normal, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.weight(0.9f))
-            Words(d.high.degrees(), normal, align = TextAlign.End, modifier = Modifier.weight(0.8f))
-            Words(d.low.degrees(), normal, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.weight(0.8f))
+            Words("${d.chance ?: 0}%", normal, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.weight(0.9f), fit = listOf("100%"))
+            Words(d.high.degrees(), normal, align = TextAlign.End, modifier = Modifier.weight(0.8f), fit = temperatures)
+            Words(d.low.degrees(), normal, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.weight(0.8f), fit = temperatures)
         }
     }
 }
@@ -154,10 +158,10 @@ fun ItemScope.WeeklyStrip() = WithWeather("週間天気") { w, title ->
         if (data.weatherStale) Words(title, small)
         Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             for (d in days) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Words(if (d.date == today) "今日" else "${d.date.dayOfMonth} ${d.date.shortWeekday()}", small, tone.muted, bold = false)
+                Words(if (d.date == today) "今日" else "${d.date.dayOfMonth} ${d.date.shortWeekday()}", small, tone.muted, bold = false, fit = listOf("00 水"))
                 SkyIcon(d.sky, cell * 0.44f)
-                Words(d.high.degrees(), normal)
-                if (roomy) Words(d.low.degrees(), small, tone.muted, bold = false)
+                Words(d.high.degrees(), normal, fit = days.map { it.high.degrees() })
+                if (roomy) Words(d.low.degrees(), small, tone.muted, bold = false, fit = days.map { it.low.degrees() })
             }
         }
     }
@@ -191,8 +195,8 @@ fun ItemScope.SunList() {
     if (rise == null || set == null) return Notice("日の出と日の入り", "今日はありません")
     Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly) {
         for ((name, at) in listOf("日の出" to rise, "日の入り" to set)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Words(name, normal, tone.muted, bold = false, modifier = Modifier.weight(1f))
-            Words(data.clockTime(at.toInstant()), cell * 0.5f)
+            Words(name, normal, tone.muted, bold = false, modifier = Modifier.weight(1f), fit = listOf("日の入り"))
+            Words(data.clockTime(at.toInstant()), cell * 0.5f, align = TextAlign.End, modifier = Modifier.weight(1f), fit = listOf(WIDEST_TIME))
         }
     }
 }
@@ -219,8 +223,8 @@ fun ItemScope.SunArc() {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = cell * 0.04f), Arrangement.SpaceBetween) {
-            Words("日の出 ${data.clockTime(rise.toInstant())}", small, modifier = Modifier.weight(1f))
-            Words("日の入り ${data.clockTime(set.toInstant())}", small, align = TextAlign.End, modifier = Modifier.weight(1f))
+            Words("日の出 ${data.clockTime(rise.toInstant())}", small, modifier = Modifier.weight(1f), fit = listOf("日の入り $WIDEST_TIME"))
+            Words("日の入り ${data.clockTime(set.toInstant())}", small, align = TextAlign.End, modifier = Modifier.weight(1f), fit = listOf("日の入り $WIDEST_TIME"))
         }
     }
 }
