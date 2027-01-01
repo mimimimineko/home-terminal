@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,6 +60,8 @@ class DataRepository(
     private val clock: Clock = Clock.systemUTC(),
     val odpt: OdptTrains = OdptTrains(http),
     private val trainLines: Flow<List<TrainLine>> = settings.map { it.trains },
+    private val stationPicks: Flow<List<StationPick>> = flowOf(emptyList()),
+    val odptStations: OdptStations = OdptStations(http),
 ) {
     private val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val secretsVersion = MutableStateFlow(0)
@@ -72,7 +75,11 @@ class DataRepository(
     private val _trains = MutableStateFlow(TrainState())
     val trains: StateFlow<TrainState> = _trains
 
+    private val stationFeeds = StationFeeds(odptStations, secrets, clock, wake)
+    val stations: StateFlow<StationState> = stationFeeds.state
+
     fun start() {
+        scope.launch { combine(stationPicks.distinctUntilChanged(), secretsVersion) { s, _ -> s }.collectLatest(stationFeeds::poll) }
         scope.launch { combine(trainLines.distinctUntilChanged { a, b -> a.map { it.id } == b.map { it.id } }, secretsVersion) { t, _ -> t }.collectLatest(::pollTrains) }
         scope.launch { settings.map { it.place }.distinctUntilChanged().collectLatest(::pollWeather) }
         scope.launch { settings.map { it.monitorFirst }.distinctUntilChanged().collect { first -> _monitor.update { it.copy(first = first) } } }

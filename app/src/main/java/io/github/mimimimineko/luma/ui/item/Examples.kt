@@ -9,6 +9,8 @@ import io.github.mimimimineko.luma.data.Hour
 import io.github.mimimimineko.luma.data.MonitorState
 import io.github.mimimimineko.luma.data.Sky
 import io.github.mimimimineko.luma.data.SourceStatus
+import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.data.StationState
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.Weather
@@ -71,6 +73,25 @@ object Examples {
         Example("遅れているとき") { news(TrainStatus(false, "遅延", "車両点検の影響で、一部の列車に遅れが出ています。", null)) },
         Example("止まっているとき") { news(TrainStatus(false, "運転見合わせ", "強風の影響で、運転を見合わせています。", null)) },
         Example("情報が届かないとき") { news(null) },
+    )
+
+    /** 例では、選んだ駅によらず、見本の駅を出す。 */
+    private fun station(label: String, hour: Int, scene: SampleStations.Scene, status: TrainStatus? = null) = Example(label) { item ->
+        val at = now.withHour(hour).withMinute(43)
+        val sample = SampleStations.state(at, scene)
+        val pick = StationOptions.station(item.options)
+        val placed = StationState(sample.tables.values.associateBy { pick.id }, sample.spots.values.associateBy { pick.line.id })
+        val news = if (status == null) emptyMap() else mapOf(pick.line.id to Feed(status.copy(at = at.toInstant()), at.toInstant()))
+        copy(now = at, stations = placed, trains = TrainState(news))
+    }
+
+    val stations = listOf(
+        station("いつもどおり", 9, SampleStations.Scene.ONTIME),
+        station("電車が来るとき", 9, SampleStations.Scene.COMING),
+        station("遅れているとき", 9, SampleStations.Scene.LATE),
+        station("止まっているとき", 9, SampleStations.Scene.PLANNED, TrainStatus(false, "運転見合わせ", "強風の影響で、運転を見合わせています。", null)),
+        station("列車の位置が分からないとき", 9, SampleStations.Scene.PLANNED),
+        Example("トークンを入れていないとき") { item -> copy(stations = StationState(mapOf(StationOptions.station(item.options).id to Feed(error = "設定の「電車」で「チャレンジ2026のアクセストークン」を入れると出ます")))) },
     )
 
     val monitor = listOf(

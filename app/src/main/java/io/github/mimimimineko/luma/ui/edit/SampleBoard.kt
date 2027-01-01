@@ -20,6 +20,7 @@ import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.SampleStations
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.PI
@@ -58,5 +59,6 @@ internal val sampleBoard: BoardData by lazy {
             }.toMap(),
         ),
         PhoneWords("接続中", "スマホとつながっています", false, NextAlarm(now.plusDays(1).withHour(6).withMinute(30).toInstant().toEpochMilli()), null),
+        SampleStations.state(now),
     )
 }

@@ -68,6 +68,10 @@ object Templates {
             item("train", 0, 4, 7, 4), item("outing", 7, 4, 5, 4, "words"),
         ),
         one(
+            "駅の発車標", "次の電車と、手前の駅のどこまで来ているか。初めは大森駅", "お出かけ",
+            item("station", 0, 0, 7, 8, "approach"), item("clock", 7, 0, 5, 3, tone = CLEAR), item("weather", 7, 3, 5, 2), item("train", 7, 5, 5, 3),
+        ),
+        one(
             "電車をしっかり", "路線を多く並べて、くわしい内容も順に", "お出かけ",
             item("train", 0, 0, 6, 5, "pages"), item("train", 6, 3, 6, 5, "one"), item("clock", 6, 0, 6, 3, tone = CLEAR), item("date", 0, 5, 6, 1, tone = CLEAR), item("weather", 0, 6, 6, 2, "two"),
         ),
@@ -197,6 +201,7 @@ object Templates {
         FrameTemplate("空気のようす", "湿度や風、降水確率、気温のグラフ", 6, 3, listOf(Face("weather", "air"), Face("hourly", "chance"), Face("hourly", "graph"))),
         FrameTemplate("お出かけ前", "まとめ、電車、雨", 5, 3, listOf(Face("outing", "check"), Face("train", "board"), Face("rain", "bars")), 15),
         FrameTemplate("傘と服装", "傘、服装、紫外線、最高と最低", 4, 2, listOf(Face("rain", "umbrella"), Face("outing", "clothes"), Face("outing", "uv"), Face("weather", "range")), 10),
+        FrameTemplate("駅ひとまわり", "発車標、発車時刻の一覧、運行状況", 6, 4, listOf(Face("station", "approach"), Face("station", "table"), Face("train", "board")), 30),
         FrameTemplate("電車と天気", "運行状況と、いまの天気", 5, 2, listOf(Face("train", "board"), Face("weather", "now")), 15),
         FrameTemplate("日付いろいろ", "月日、和暦、次の祝日", 4, 2, listOf(Face("date", "full", holiday), Face("date", "year", mapOf("year" to "era")), Face("date", "holiday"))),
         FrameTemplate("カレンダーと週間天気", "大きめの枠に", 5, 4, listOf(Face("date", "calendar"), Face("weekly", "list")), 30),

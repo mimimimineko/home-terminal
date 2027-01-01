@@ -2,8 +2,11 @@ package io.github.mimimimineko.luma.model
 
 import io.github.mimimimineko.luma.data.Holidays
 import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.data.StationPick
 import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.data.TrainOptions
 import java.time.LocalDateTime
 import kotlinx.serialization.Serializable
@@ -16,8 +19,14 @@ data class LumaConfig(
 ) {
     /** 運行状況を取りに行く路線。リストの路線と、枠だけで選んだ路線。 */
     val trainLines: List<TrainLine>
-        get() = (settings.trains + board.scenes.flatMap { it.screens }.flatMap { it.items }.flatMap { it.faces }
-            .filter { it.kind == "train" }.flatMap { TrainOptions.lines(it.options).orEmpty() }).distinctBy { it.id }
+        get() = (settings.trains + faces.filter { it.kind == "train" }.flatMap { TrainOptions.lines(it.options).orEmpty() } +
+            stations.map { it.line }.filter { TrainOperator.of(it.operator)?.status != null }).distinctBy { it.id }
+
+    /** 時刻表を取りに行く駅。 */
+    val stations: List<StationPick>
+        get() = faces.filter { it.kind == "station" }.map { StationOptions.station(it.options) }.distinctBy { it.id }
+
+    private val faces get() = board.scenes.flatMap { it.screens }.flatMap { it.items }.flatMap { it.faces }
 }
 
 @Serializable

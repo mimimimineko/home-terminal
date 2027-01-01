@@ -128,7 +128,7 @@ private fun ItemScope.Trains(content: @Composable ItemScope.(List<TrainWords>) -
 }
 
 @Composable
-private fun ItemScope.Turning(count: Int, content: @Composable (Int) -> Unit) {
+internal fun ItemScope.Turning(count: Int, content: @Composable (Int) -> Unit) {
     if (count <= 1) return content(0)
     val seconds = rememberSeconds(true)
     val each = item.options[TrainOptions.SECONDS]?.toLongOrNull()?.coerceAtLeast(3) ?: DEFAULT_SECONDS

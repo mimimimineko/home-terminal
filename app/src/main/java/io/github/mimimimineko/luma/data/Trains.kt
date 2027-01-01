@@ -39,20 +39,26 @@ enum class TrainDesk(val secret: String?, val label: String, val url: String) {
     OPEN(null, "トークンなし", "https://api-public.odpt.org/api/v4/"),
 }
 
-/** [status] は運行情報を出している名前。JR東日本だけ、路線の会社と違う。 */
-enum class TrainOperator(val id: String, val label: String, val desk: TrainDesk, val status: String = id) {
-    JR_EAST("JR-East", "JR東日本", TrainDesk.CHALLENGE, "jre-is"),
+/**
+ * [status] は運行情報を出している名前。JR東日本だけ、路線の会社と違う。null なら、時刻表だけで運行情報がない。
+ * [located] は、列車の位置を出しているか（2027年1月2日にデータカタログで確認）。
+ */
+enum class TrainOperator(val id: String, val label: String, val desk: TrainDesk, val status: String? = id, val located: Boolean = false) {
+    JR_EAST("JR-East", "JR東日本", TrainDesk.CHALLENGE, "jre-is", located = true),
     TOKYU("Tokyu", "東急", TrainDesk.CHALLENGE),
-    KEIKYU("Keikyu", "京急", TrainDesk.CHALLENGE),
-    TOBU("Tobu", "東武", TrainDesk.CHALLENGE),
+    KEIKYU("Keikyu", "京急", TrainDesk.CHALLENGE, located = true),
+    TOBU("Tobu", "東武", TrainDesk.CHALLENGE, located = true),
     SEIBU("Seibu", "西武", TrainDesk.CHALLENGE),
-    KEIO("Keio", "京王", TrainDesk.CHALLENGE),
+    KEIO("Keio", "京王", TrainDesk.CHALLENGE, located = true),
     TOKYO_METRO("TokyoMetro", "東京メトロ", TrainDesk.STANDARD),
-    TOEI("Toei", "都営", TrainDesk.OPEN),
-    YOKOHAMA("YokohamaMunicipal", "横浜市営地下鉄", TrainDesk.STANDARD),
+    TOEI("Toei", "都営", TrainDesk.OPEN, located = true),
+    YOKOHAMA("YokohamaMunicipal", "横浜市営地下鉄", TrainDesk.STANDARD, located = true),
     TWR("TWR", "りんかい線", TrainDesk.STANDARD),
     MIR("MIR", "つくばエクスプレス", TrainDesk.STANDARD),
     TAMA("TamaMonorail", "多摩モノレール", TrainDesk.STANDARD),
+    ODAKYU("Odakyu", "小田急", TrainDesk.CHALLENGE, null),
+    SOTETSU("Sotetsu", "相鉄", TrainDesk.CHALLENGE, null),
+    YURIKAMOME("Yurikamome", "ゆりかもめ", TrainDesk.STANDARD, null),
     ;
 
     companion object {
@@ -92,7 +98,7 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
 
     /** 仕様では、当てはまるデータがないときに空の一覧か404が返る。 */
     private suspend fun information(operator: TrainOperator, token: String?): List<Information> = try {
-        ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
+        if (operator.status == null) emptyList() else ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
     } catch (e: SourceException) {
         if (e.code == 404) emptyList() else throw e
     }
@@ -155,6 +161,8 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
             val trouble = Regex("遅れ|遅延|運休|見合|中止|運転変更|ダイヤ.{0,3}乱れ").containsMatchIn(all)
             if (!trouble && Regex("平常|通常(どおり|通り)").containsMatchIn(all)) return TrainStatus(true, "平常運転", clean.takeIf { it != "平常運転" }.orEmpty(), at)
             if (status.isBlank() && clean.isEmpty()) return UNKNOWN
+            // 東京メトロは、終電のあとに知らせが「運行を終了しております」に変わる。乱れではない。
+            if (!trouble && Regex("運行(を|は)?終了").containsMatchIn(all)) return TrainStatus(true, "運行終了", clean, at)
             val headline = status.trim().takeIf { it.isNotEmpty() && "平常" !in it } ?: when {
                 "見合" in all -> "運転見合わせ"
                 "遅れ" in all || "遅延" in all -> "遅延"

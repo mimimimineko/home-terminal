@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,6 +72,7 @@ import io.github.mimimimineko.luma.model.Template
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
+import io.github.mimimimineko.luma.ui.item.LocalStill
 import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
@@ -146,7 +148,7 @@ fun EditorScreen(
                             Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(10.dp)) {
                                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                                     val width = minOf(maxWidth, maxHeight * ratio)
-                                    Canvas(state, data, peek, Modifier.size(width, width / ratio), { toGallery(null) }, toAdd)
+                                    CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.size(width, width / ratio), { toGallery(null) }, toAdd) }
                                 }
                                 Message(state)
                                 Filmstrip(state, data, 128.dp)
@@ -155,7 +157,7 @@ fun EditorScreen(
                                 SidePanel(state, data, tab, { tab = it }, tryTurn, finder, toGallery, open)
                             }
                         } else {
-                            Canvas(state, data, peek, Modifier.fillMaxWidth().aspectRatio(ratio), { toGallery(null) }, toAdd)
+                            CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.fillMaxWidth().aspectRatio(ratio), { toGallery(null) }, toAdd) }
                             Message(state)
                             Filmstrip(state, data, 84.dp)
                             Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {

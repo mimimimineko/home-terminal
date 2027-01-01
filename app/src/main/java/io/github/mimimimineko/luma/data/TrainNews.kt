@@ -10,7 +10,8 @@ enum class TrainLevel(val label: String) {
 
         private fun read(text: String): TrainLevel? {
             // 直通運転だけの中止は、その路線が止まっているわけではない。
-            val own = text.replace(Regex("直通運転(は|を|の)?(中止|見合わせ|見合せ)(して|と|に)?"), "")
+            // 「遅れや運休が発生する場合があります」は、まだ起きていないことの予告。
+            val own = text.replace(Regex("[^。]*(場合|可能性|おそれ)があります"), "").replace(Regex("直通運転(は|を|の)?(中止|見合わせ|見合せ)(して|と|に)?"), "")
             val moving = Regex("運転を?再開(しました|し、|して|済)").containsMatchIn(own)
             return when {
                 "運休" in own || !moving && Regex("見合|運転中止|運転を中止").containsMatchIn(own) -> STOP

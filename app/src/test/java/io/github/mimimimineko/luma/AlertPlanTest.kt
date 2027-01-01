@@ -87,6 +87,10 @@ class AlertPlanTest {
         assertEquals(TrainLevel.DELAY, level("運行情報あり", "人身事故の影響で運転を見合わせていましたが、運転を再開し、遅れが出ています。"))
         assertEquals(TrainLevel.DELAY, level("遅延", "直通運転を中止し、遅れが出ています。"))
         assertEquals(TrainLevel.NOTICE, level("お知らせ", "直通運転を中止しています。"))
+        // ここからは、2027年1月2日にJR東日本から届いた書き方。
+        assertEquals("まだ起きていない", TrainLevel.NOTICE, level("お知らせ", "強風が見込まれるため、終日、遅れや運休が発生する場合があります。代行輸送は行いません。"))
+        assertEquals(TrainLevel.STOP, level("お知らせ", "終日、遅れや運休が発生する場合があります。大雪が見込まれるため、村山〜新庄駅間の上下線で終日運転を見合わせます。"))
+        assertEquals(TrainLevel.STOP, level("運転再開見込", "架線に支障物の影響で、上下線で運転を見合わせています。運転再開は０時３０分頃を見込んでいます。"))
     }
 
     @Test
