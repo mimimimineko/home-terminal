@@ -18,12 +18,12 @@ object LineMarks {
             Triple("Arakawa", "SA", ""), Triple("NipporiToneri", "NT", ""),
         ) + group(
             "JR-East",
-            Triple("KeihinTohokuNegishi", "JK", "#00B2E5"), Triple("Yamanote", "JY", "#9ACD32"), Triple("ChuoRapid", "JC", "#FF4500"),
-            Triple("ChuoSobuLocal", "JB", "#FFD700"), Triple("ShonanShinjuku", "JS", "#FF0000"), Triple("SaikyoKawagoe", "JA", "#2E8B57"),
-            Triple("Tokaido", "JT", "#FFA500"), Triple("Yokosuka", "JO", "#0070B9"), Triple("SobuRapid", "JO", "#0070B9"),
-            Triple("Utsunomiya", "JU", "#FFA500"), Triple("Takasaki", "JU", "#FFA500"), Triple("Musashino", "JM", "#FF4500"),
-            Triple("Nambu", "JN", "#FFD700"), Triple("Yokohama", "JH", "#9ACD32"), Triple("Keiyo", "JE", "#DC143C"),
-            Triple("JobanRapid", "JJ", "#3CB371"), Triple("JobanLocal", "JL", "#808080"),
+            Triple("KeihinTohokuNegishi", "JK", "#07B1E4"), Triple("Yamanote", "JY", "#85C441"), Triple("ChuoRapid", "JC", "#F26122"),
+            Triple("ChuoSobuLocal", "JB", "#FFE002"), Triple("ShonanShinjuku", "JS", "#E41F26"), Triple("SaikyoKawagoe", "JA", "#00B48D"),
+            Triple("Tokaido", "JT", "#F7911F"), Triple("Yokosuka", "JO", "#007BC1"), Triple("SobuRapid", "JO", "#007BC1"),
+            Triple("Utsunomiya", "JU", "#F7901E"), Triple("Takasaki", "JU", "#F7901E"), Triple("Musashino", "JM", "#F26122"),
+            Triple("Nambu", "JN", "#FFE002"), Triple("Yokohama", "JH", "#85C541"), Triple("Keiyo", "JE", "#D12332"),
+            Triple("JobanRapid", "JJ", "#00B267"), Triple("JobanLocal", "JL", "#939597"),
         ) + group(
             "TokyoMetro",
             Triple("Ginza", "G", "#FF9500"), Triple("Marunouchi", "M", "#F62E36"), Triple("Hibiya", "H", "#B5B5AC"), Triple("Tozai", "T", "#009BBF"),
@@ -33,6 +33,15 @@ object LineMarks {
             "Tokyu",
             Triple("Toyoko", "TY", "#DA0442"), Triple("Meguro", "MG", "#009CD2"), Triple("DenEnToshi", "DT", "#20A288"), Triple("Oimachi", "OM", "#F18C43"),
             Triple("Ikegami", "IK", "#EE86A7"), Triple("TokyuTamagawa", "TM", "#AE0378"), Triple("Setagaya", "SG", "#FCC70D"),
+        ) + group(
+            "Keikyu",
+            *listOf("Main", "Airport", "Daishi", "Zushi", "Kurihama").map { Triple(it, "KK", "#33C2E4") }.toTypedArray(),
+        ) + group(
+            "Keio",
+            *listOf("Keio", "KeioNew", "Sagamihara", "Keibajo", "Dobutsuen", "Takao").map { Triple(it, "KO", "#D5007F") }.toTypedArray(),
+        ) + group(
+            "Seibu",
+            Triple("Ikebukuro", "SI", "#EF7A00"), Triple("Shinjuku", "SS", "#00A6BF"),
         )
 
     fun of(id: String): Mark? = known[id]

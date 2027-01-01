@@ -21,6 +21,8 @@ data class TrainLine(
     val code: String = "",
     /** 路線カラー。「#00B2E5」の形。空なら [LineMarks] の控えを使う。 */
     val color: String = "",
+    /** 本人が端末から選んだ札の画像。[SignImages] の中の名前で、空なら札を描く。 */
+    val image: String = "",
 ) {
     companion object {
         val KEIHIN_TOHOKU = TrainLine("odpt.Railway:JR-East.KeihinTohokuNegishi", "京浜東北線", "JR-East")

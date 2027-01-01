@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +36,6 @@ import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.argb
-import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
 import io.github.mimimimineko.luma.ui.theme.Look
@@ -191,19 +189,14 @@ private fun ItemScope.Mark(line: TrainLine, all: List<TrainLine>, color: Color?,
     val edge = if (contrast(shown, ground) < 1.6f) Modifier.border(size * 0.06f, tone.ink, RoundedCornerShape(size * 0.08f)) else Modifier
     if (barShown) Box(Modifier.width(size * 0.3f).height(size * 1.25f).clip(RoundedCornerShape(size * 0.08f)).background(shown).then(edge))
     // 記号のある路線とない路線が混ざっても、名前の始まりがそろうように場所だけ空ける。
-    if (lineSign.badge && all.any { it.sign.isNotEmpty() }) Badge(line, shown, size, edge)
+    if (lineSign.badge && all.any { it.hasBadge }) Badge(line, shown, size * 1.34f)
 }
 
 @Composable
-private fun ItemScope.Badge(line: TrainLine, color: Color, size: Dp, edge: Modifier) {
-    val m = Modifier.width(size * 1.55f).height(size * 1.25f)
-    if (line.sign.isEmpty()) return Spacer(m)
-    // 路線カラーの地の上では、色を逆にする。
-    val fill = if (color == tone.fill) tone.ink else color
-    Box(m.clip(RoundedCornerShape(size * 0.3f)).background(fill).then(if (fill == color) edge else Modifier).padding(horizontal = size * 0.12f), Alignment.Center) {
-        Words(line.sign, size * 0.82f, if (fill == color) inkOn(color) else color, align = TextAlign.Center)
-    }
-}
+private fun ItemScope.Badge(line: TrainLine, color: Color, height: Dp) = LineBadge(
+    line, data.settings.signShapes[line.operator], height, font = look.words, plain = tone.muted,
+    onColor = color == tone.fill, outline = tone.ink.takeIf { contrast(color, ground) < 1.6f },
+)
 
 @Composable
 private fun ItemScope.Headline(l: TrainWords, size: Dp, fit: List<String>, align: TextAlign) {
@@ -250,7 +243,7 @@ private fun ItemScope.OneLarge(l: TrainWords, all: List<TrainWords>, color: Colo
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceEvenly) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(size * 0.25f), Alignment.CenterVertically) {
-                    if (lineSign.badge && all.any { it.line.sign.isNotEmpty() }) Badge(l.line, shown, size * 0.9f, Modifier)
+                    if (lineSign.badge && all.any { it.line.hasBadge }) Badge(l.line, shown, size * 1.2f)
                     Words(l.line.name, size, nameInk(color), modifier = Modifier.weight(1f), fit = all.map { it.line.name }, least = NAME_LEAST)
                 }
                 Headline(l, size, all.map { it.headline }, TextAlign.Start)
