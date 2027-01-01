@@ -140,7 +140,7 @@ fun EditorScreen(
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val wide = maxWidth > 700.dp
                     val side = if (maxWidth > 1100.dp) 380.dp else 320.dp
-                    if (gallery) Gallery(state, data, wide, start) { gallery = false } else Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
+                    if (gallery) Gallery(state, wide, start) { gallery = false } else Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
                         TopBar(state, wide, onClose)
                         if (wide) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
                             Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(10.dp)) {

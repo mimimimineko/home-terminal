@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.mimimimineko.luma.model.FrameTemplate
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.model.ShowWhen
@@ -52,14 +53,17 @@ import java.time.Clock
 private val FULL = DpSize(1280.dp, 800.dp)
 private val CELL = DpSize(FULL.width / 12, FULL.height / 8)
 
+internal val SCREEN_RATIO = FULL.width / FULL.height
+internal fun frameRatio(frame: FrameTemplate) = CELL.width * frame.w / (CELL.height * frame.h)
+
 /** 中身を [full] の大きさで描き、場所に入るまで縮めて見せる。文字の大きさや余白の割合は、本物の画面と同じになる。 */
 @Composable
-private fun Shrunk(full: DpSize, modifier: Modifier, data: BoardData, quiet: Boolean, content: @Composable () -> Unit) = BoxWithConstraints(modifier, Alignment.Center) {
+private fun Shrunk(full: DpSize, modifier: Modifier, data: BoardData, quiet: Boolean, rounded: Boolean, content: @Composable () -> Unit) = BoxWithConstraints(modifier, Alignment.Center) {
     val real = LocalDensity.current
     val scale = minOf(maxWidth / full.width, maxHeight / full.height)
     // 見本がいくつも並ぶので、秒ごとには動かさない。
     val still = remember(data.now) { Clock.fixed(data.now.toInstant(), data.now.zone) }
-    Box(Modifier.size(full.width * scale, full.height * scale).clip(MaterialTheme.shapes.small).then(if (quiet) Modifier.clearAndSetSemantics {} else Modifier)) {
+    Box(Modifier.size(full.width * scale, full.height * scale).then(if (rounded) Modifier.clip(MaterialTheme.shapes.small) else Modifier).then(if (quiet) Modifier.clearAndSetSemantics {} else Modifier)) {
         CompositionLocalProvider(LocalDensity provides Density(real.density * scale, 1f), LocalClock provides still) {
             Box(Modifier.requiredSize(full).clipToBounds()) { content() }
         }
@@ -68,15 +72,15 @@ private fun Shrunk(full: DpSize, modifier: Modifier, data: BoardData, quiet: Boo
 
 /** 画面まるごとの縮小見本。 */
 @Composable
-internal fun ScreenMini(screen: Screen, index: Int, theme: LumaTheme, data: BoardData, modifier: Modifier = Modifier) =
-    Shrunk(FULL, modifier.fillMaxWidth().aspectRatio(FULL.width / FULL.height), data, quiet = true) {
+internal fun ScreenMini(screen: Screen, index: Int, theme: LumaTheme, data: BoardData, modifier: Modifier = Modifier, rounded: Boolean = true) =
+    Shrunk(FULL, modifier.fillMaxWidth().aspectRatio(FULL.width / FULL.height), data, quiet = true, rounded) {
         ScreenView(screen.items.map { it.copy(showWhen = ShowWhen.ALWAYS) }, theme, moodOf(screen, index, data), data, edge = 8.dp)
     }
 
 /** 枠1つの縮小見本。[quiet] なら、中の文字を読み上げない。 */
 @Composable
-internal fun ItemMini(item: Item, screen: Screen, theme: LumaTheme, data: BoardData, height: Dp, modifier: Modifier = Modifier, quiet: Boolean = true) =
-    Shrunk(DpSize(CELL.width * item.w, CELL.height * item.h), modifier.fillMaxWidth().height(height), data, quiet) {
+internal fun ItemMini(item: Item, screen: Screen, theme: LumaTheme, data: BoardData, height: Dp, modifier: Modifier = Modifier, quiet: Boolean = true, rounded: Boolean = true) =
+    Shrunk(DpSize(CELL.width * item.w, CELL.height * item.h), modifier.fillMaxWidth().height(height), data, quiet, rounded) {
         LoneTile(item.copy(x = 0, y = 0, more = emptyList()), theme, moodOf(screen, 0, data), data)
     }
 

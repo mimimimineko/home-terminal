@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -131,7 +132,13 @@ private fun ItemScope.Turning(count: Int, content: @Composable (Int) -> Unit) {
     if (count <= 1) return content(0)
     val seconds = rememberSeconds(true)
     val each = item.options[TrainOptions.SECONDS]?.toLongOrNull()?.coerceAtLeast(3) ?: DEFAULT_SECONDS
-    val turn by remember(count, each) { derivedStateOf { (seconds.value / each).mod(count) } }
+    val turning = rememberTurn(count, each, seconds)
+    val turn by remember(turning) { derivedStateOf { turning.now } }
+    val pager = LocalPager.current
+    DisposableEffect(turning, pager) {
+        pager?.pages = turning
+        onDispose { if (pager?.pages === turning) pager.pages = null }
+    }
     MotionHost(turn, "fade", Modifier.fillMaxSize(), Motions.forTile, bare = true) { content(it.coerceIn(0, count - 1)) }
 }
 
@@ -203,7 +210,7 @@ private fun ItemScope.Mark(line: TrainLine, all: List<TrainLine>, color: Color?,
 
 @Composable
 private fun ItemScope.Badge(line: TrainLine, color: Color, height: Dp) = LineBadge(
-    line, data.settings.signShapes[line.operator], height, font = look.words, plain = tone.muted,
+    line, data.settings.signShapes[line.operator], height, plain = tone.muted,
     onColor = color == tone.fill, outline = tone.ink.takeIf { contrast(color, ground) < 1.6f },
 )
 

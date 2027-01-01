@@ -8,6 +8,7 @@ import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.stillAcknowledged
+import io.github.mimimimineko.luma.data.stillClosed
 import io.github.mimimimineko.luma.data.trainAlert
 import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.AlertSign
@@ -126,5 +127,24 @@ class AlertPlanTest {
         val data = Samples.data().let { it.copy(settings = it.settings.copy(trainAlerts = TrainAlerts(muted = setOf(line.id))), trains = TrainState(mapOf(line.id to Feed(status("遅延").copy(at = it.now.toInstant()), it.now.toInstant())))) }
         assertTrue("知らせないことにした路線", data.trainAlerts(listOf(line)).isEmpty())
         assertEquals(1, data.copy(settings = Settings()).trainAlerts(listOf(line)).size)
+    }
+
+    @Test
+    fun closedTrainsComeBackWhileTheTroubleGoesOn() {
+        val at = Instant.parse("2027-01-04T00:00:00Z")
+        val train = "DELAY train a"
+        val closed = mapOf(train to at, "WARNING 2" to at)
+        assertEquals("すぐには出し直さない", closed.keys, stillClosed(closed, at.plusSeconds(29 * 60), 30))
+        assertEquals("電車だけを出し直す", setOf("WARNING 2"), stillClosed(closed, at.plusSeconds(30 * 60), 30))
+        assertEquals("出し直さない設定", closed.keys, stillClosed(closed, at.plusSeconds(86_400), 0))
+    }
+
+    @Test
+    fun whatWasClosedCanBeCalledBack() {
+        val settings = Settings(warningSign = AlertSign(AlertShape.TICKER))
+        val plan = AlertPlan.of(alerts, settings, setOf(critical.mark))
+        assertEquals(listOf(critical), plan.closed)
+        assertEquals(listOf(warning), plan.shown)
+        assertTrue("出さない設定のものは、呼び戻す対象にしない", AlertPlan.of(alerts, settings.copy(warningSign = AlertSign()), setOf(warning.mark)).closed.isEmpty())
     }
 }

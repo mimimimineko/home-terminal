@@ -190,6 +190,8 @@ internal fun AlertSection(app: LumaApp, config: LumaConfig, data: BoardData, onT
             TimeRow("終わり", trains.untilMinute) { v -> change { it.copy(untilMinute = v) } }
         }
         Toggle("平日だけ知らせる（土日と祝日は出さない）", trains.workdaysOnly) { v -> change { it.copy(workdaysOnly = v) } }
+        Choice("「確認した」のあとも続いているとき", listOf(0 to "出し直さない", 10 to "10分後", 30 to "30分後", 60 to "1時間後"), trains.againMinutes) { v -> change { it.copy(againMinutes = v) } }
+        Note("すぐに見直したいときは、画面を触って「閉じた知らせをもう一度出す」を押します。")
         Note("消灯しているあいだは、電車の知らせで画面を点けません。")
     }
     val lines = config.trainLines

@@ -18,6 +18,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
+import io.github.mimimimineko.luma.model.TrainAlerts
+import io.github.mimimimineko.luma.data.OdptTrains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
+import io.github.mimimimineko.luma.model.Face
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
@@ -514,7 +523,13 @@ class ScreenshotTest {
     private fun edit(name: String, screen: String = "day-2", data: BoardData = Samples.data(sky = Sky.SUNNY), steps: () -> Unit) {
         shoot(name, data) { EditorScreen(Board("nature"), data, "day", screen, {}, {}) }
         steps()
-        compose.mainClock.advanceTimeBy(800)
+        // ひな形の絵は裏で読み込むので、届くのを待つ。
+        repeat(5) {
+            compose.mainClock.advanceTimeBy(160)
+            compose.waitForIdle()
+            Thread.sleep(60)
+        }
+        compose.mainClock.advanceTimeByFrame()
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
@@ -549,7 +564,9 @@ class ScreenshotTest {
 
     /** 電車の乱れの知らせ。 */
     private fun trainSign(name: String, level: TrainLevel) {
-        val data = trains(Samples.data(sky = Sky.SUNNY), "大江戸線" to if (level == TrainLevel.STOP) TrainStatus(false, "運転見合わせ", "強風の影響で、光が丘と都庁前の間で運転を見合わせています。", null) else late, "新宿線" to fine)
+        val base = Samples.data(sky = Sky.SUNNY)
+        val bad = if (level == TrainLevel.STOP) TrainStatus(false, "運転見合わせ", "強風の影響で、光が丘と都庁前の間で運転を見合わせています。", null) else late
+        val data = base.copy(trains = TrainState(TrainLine.OPEN.zip(listOf(bad, fine)).associate { (line, status) -> line.id to Feed(status.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }))
         val plan = AlertPlan.of(emptyList(), data.trainAlerts(data.settings.trains), data.settings, emptySet())
         shoot(name, data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, { _, _ -> }, {}) }
         repeat(if (level == TrainLevel.DELAY) 160 else 1) {
@@ -562,4 +579,107 @@ class ScreenshotTest {
 
     @Test fun trainStop() = trainSign("train-stop", TrainLevel.STOP)
     @Test fun trainDelay() = trainSign("train-delay", TrainLevel.DELAY)
+
+    /** 何路線も乱れているときの、札の並び方。 */
+    private fun manyTrains(name: String, shape: AlertShape, count: Int, theme: String = "nature") {
+        val metro = TrainLine("odpt.Railway:TokyoMetro.Ginza", "銀座線", "TokyoMetro", "G", "#FF9500")
+        val rinkai = TrainLine("odpt.Railway:TWR.Rinkai", "りんかい線", "TWR", "R", "#00418E")
+        val lines = (TrainLine.OPEN + metro + rinkai + OdptTrains.common).take(count)
+        val sign = AlertSign(shape)
+        val base = Samples.data(sky = Sky.SUNNY)
+        val data = base.copy(
+            settings = base.settings.copy(trains = lines, trainAlerts = TrainAlerts(stop = sign, delay = sign)),
+            trains = TrainState(lines.associate { it.id to Feed(late.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }),
+        )
+        shoot(name, data) { Home(Board(theme), data, Panel.ON, AlertPlan.of(emptyList(), data.trainAlerts(lines), data.settings, emptySet()), emptyList(), {}, { _, _ -> }, {}) }
+        repeat(if (shape == AlertShape.TICKER) 400 else 1) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    @Test fun trainTickerMany() = manyTrains("train-ticker-many", AlertShape.TICKER, 7)
+    @Test fun trainBannerMany() = manyTrains("train-banner-many", AlertShape.BANNER, 3, "standard")
+    @Test fun trainFrameMany() = manyTrains("train-frame-many", AlertShape.FRAME, 3)
+    @Test fun trainFullMany() = manyTrains("train-full-many", AlertShape.FULL, 3)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
+    fun trainTickerPhone() = manyTrains("train-ticker-phone", AlertShape.TICKER, 3)
+
+    /** 何ページかに分かれる枠と、中身が入れ替わる枠を、手で送る。画面の切り替えと操作の札は、そのまま使える。 */
+    @Test
+    fun tilesAreTurnedByHand() {
+        val base = Samples.data(sky = Sky.SUNNY)
+        val data = base.copy(settings = base.settings.copy(trains = OdptTrains.common.take(6)))
+        val items = listOf(
+            Item("t", "train", 0, 0, 6, 2, "pages"),
+            Item("w", "weather", 6, 0, 6, 4, "now", more = listOf(Face("rain"))),
+            Item("c", "clock", 0, 2, 6, 6),
+            Item("b", "train", 6, 4, 6, 4, "one"),
+        )
+        val screens = listOf(Screen("a", items), Screen("b", items.take(1)))
+        val board = Board("standard").let { b -> b.copy(scenes = b.scenes.map { it.copy(screens = screens) }) }
+        shoot("turn-before", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, { _, _ -> }, {}) }
+        fun settle() = repeat(3) {
+            compose.mainClock.advanceTimeBy(700)
+            compose.waitForIdle()
+        }
+        fun page() = Regex("(\\d)/(\\d)").find(compose.onAllNodesWithText("運行状況", substring = true).onFirst().fetchSemanticsNode().config[SemanticsProperties.Text].joinToString())!!.groupValues[1].toInt()
+        val first = page()
+        compose.onNodeWithContentDescription("電車の運行状況の次を見る").assertDoesNotExist()
+        compose.onRoot().performTouchInput { swipe(Offset(300f, 170f), Offset(300f, 60f)) }
+        settle()
+        assertEquals("上へ払うと次", first % 3 + 1, page())
+        compose.onRoot().performTouchInput { swipe(Offset(300f, 60f), Offset(300f, 170f)) }
+        settle()
+        assertEquals("下へ払うと前", first, page())
+        compose.onRoot().performTouchInput { click(Offset(300f, 100f)) }
+        settle()
+        compose.onNodeWithText("設定").assertExists()
+        compose.onRoot().captureRoboImage("build/screens/turn-buttons.png")
+        compose.onAllNodesWithContentDescription("電車の運行状況の次を見る").onFirst().performClick()
+        settle()
+        assertEquals("ボタンでも次", first % 3 + 1, page())
+        compose.onNodeWithText("設定").assertExists()
+        compose.onNodeWithContentDescription("いまの天気の次を見る").performClick()
+        settle()
+        compose.onNodeWithContentDescription("いまの天気の次を見る").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/screens/turn-after.png")
+    }
+
+    /** 「確認した」で閉じた知らせは、画面を触ると出るボタンで呼び戻せる。 */
+    @Test
+    fun closedAlertsAreCalledBack() {
+        val data = Samples.data(alerts = true)
+        var called = 0
+        val plan = AlertPlan.of(data.monitor.alerts, data.settings, data.monitor.alerts.map { it.mark }.toSet())
+        shoot("recall", data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, { _, _ -> }, {}, onRecall = { called++ }) }
+        compose.onRoot().performTouchInput { click(Offset(300f, 100f)) }
+        repeat(3) {
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+        }
+        compose.onRoot().captureRoboImage("build/screens/recall.png")
+        compose.onNodeWithText("閉じた知らせをもう一度出す").performClick()
+        compose.waitForIdle()
+        assertEquals(1, called)
+    }
+
+    /** マニュアルに載せる、路線記号の札の画面。 */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun trainsWithBadges() {
+        val base = Samples.data(LocalDateTime.of(2027, 4, 20, 14, 32), Sky.SUNNY)
+        val lines = TrainLine.OPEN + TrainLine("odpt.Railway:Toei.Asakusa", "浅草線", "Toei") + TrainLine("odpt.Railway:Toei.Mita", "三田線", "Toei")
+        val data = base.copy(
+            settings = base.settings.copy(trains = lines),
+            trains = TrainState(lines.associate { it.id to Feed(fine.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }),
+        )
+        val board = Board("nature").updateScene("day") { s ->
+            s.copy(screens = s.screens.take(1).map { it.copy(items = it.items.filter { i -> i.kind != "train" && i.kind != "monitor" } + Item("t", "train", 7, 0, 5, 4, options = mapOf("mark" to "badge"))) })
+        }
+        shoot("trains", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, { _, _ -> }, {}) }
+    }
 }

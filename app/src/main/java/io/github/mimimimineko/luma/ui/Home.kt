@@ -88,19 +88,21 @@ fun Home(
     onEdit: (sceneId: String, screenId: String) -> Unit,
     /** 開くページ。null なら、いつもの最初のページ。 */
     onSettings: (SettingsPage?) -> Unit,
+    /** 「確認した」で閉じた知らせを、もう一度出す。 */
+    onRecall: () -> Unit = {},
 ) {
     when (panel) {
         Panel.BLACK, Panel.OFF -> Box(Modifier.fillMaxSize().background(Color.Black))
         Panel.NIGHT_ALERT -> NightAlert(critical, data)
         Panel.ON -> AlertFrame(alerts, data, onAcknowledge) {
             // 形のない点滅だけの知らせは、画面を触ると出るボタンで閉じる。
-            Rotation(board, data, onEdit, onSettings, onAcknowledge.takeIf { alerts.blinkOnly })
+            Rotation(board, data, onEdit, onSettings, onAcknowledge.takeIf { alerts.blinkOnly }, onRecall.takeIf { alerts.closed.isNotEmpty() })
         }
     }
 }
 
 @Composable
-private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: (SettingsPage?) -> Unit, onAcknowledge: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: (SettingsPage?) -> Unit, onAcknowledge: (() -> Unit)?, onRecall: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val portrait = maxHeight > maxWidth
     val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
     val pages = pagesOf(scene, portrait, data)
@@ -108,7 +110,9 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
     val page = pages[index.mod(pages.size)]
     var controls by remember { mutableStateOf(false) }
 
-    LaunchedEffect(page.key, page.screen.staySeconds, controls, pages.size) {
+    // 枠を手で送ったら、読むあいだ画面が替わらないよう、待ち時間を数え直す。
+    var touched by remember { mutableIntStateOf(0) }
+    LaunchedEffect(page.key, page.screen.staySeconds, controls, pages.size, touched) {
         if (controls) {
             delay(CONTROLS_MILLIS)
             controls = false
@@ -137,7 +141,7 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
         // 切り替えの途中は、時間帯が変わって一覧から消えたページも描くことがある。
         val current = latest.firstOrNull { it.key == key }
         val shown = remember(key) { mutableStateOf(current) }.also { if (current != null) it.value = current }.value
-        if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift, foot = if (data.phoneBadge) PHONE_BADGE_SPACE else 0.dp)
+        if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift, foot = if (data.phoneBadge) PHONE_BADGE_SPACE else 0.dp, hand = Hand(controls) { touched++ })
     }
 
     PhoneBadge(data, { onSettings(SettingsPage.PHONE) }, Modifier.align(Alignment.BottomEnd).offset(shift.first, shift.second).padding(end = 8.dp))
@@ -147,6 +151,10 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
         if (onAcknowledge != null) Button(onAcknowledge) { Text("アラートを確認した") }
+        if (onRecall != null) Button({
+            controls = false
+            onRecall()
+        }) { Text("閉じた知らせをもう一度出す") }
         if (pages.size > 1) OutlinedButton({ index++ }) { Text("次の画面") }
         Button({ onEdit(page.scene.id, page.screen.id) }) { Text("配置を変える") }
         Button({ onSettings(null) }) { Text("設定") }

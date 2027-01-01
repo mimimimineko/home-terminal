@@ -34,6 +34,7 @@ import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.MonitorState
 import io.github.mimimimineko.luma.data.SourceStatus
+import io.github.mimimimineko.luma.data.stillClosed
 import io.github.mimimimineko.luma.display.DisplayState
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
@@ -50,6 +51,7 @@ import io.github.mimimimineko.luma.ui.rememberMinute
 import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -127,7 +129,7 @@ private fun Root(app: LumaApp) {
     // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
     var backToEdit by rememberSaveable { mutableStateOf(false) }
     val data = BoardData(now, loaded.settings, weather, monitor, trains, phone)
-    val alerts = AlertPlan.of(monitor.alerts, data.trainAlerts(loaded.trainLines), loaded.settings, acknowledged)
+    val alerts = AlertPlan.of(monitor.alerts, data.trainAlerts(loaded.trainLines), loaded.settings, stillClosed(acknowledged, now.toInstant(), loaded.settings.trainAlerts.againMinutes))
     var trial by remember { mutableStateOf<Alert?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
     LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
@@ -144,7 +146,8 @@ private fun Root(app: LumaApp) {
             panel = display.panel,
             alerts = alerts,
             critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
-            onAcknowledge = { app.acknowledged.value += alerts.shown.flatMap { it.marks } },
+            onAcknowledge = { app.acknowledged.value += alerts.shown.flatMap { it.marks }.associateWith { Instant.now() } },
+            onRecall = { app.acknowledged.value -= alerts.closed.flatMap { it.marks }.toSet() },
             onEdit = { scene, screen ->
                 editing = scene to screen
                 place = Place.EDIT

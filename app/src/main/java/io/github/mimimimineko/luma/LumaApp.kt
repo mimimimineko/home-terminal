@@ -24,6 +24,7 @@ import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,8 +61,8 @@ open class LumaApp : Application() {
     }
     val display by lazy { DisplayController(this, scope, settings, link.glow) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
 
-    /** 「確認した」アラートの目印（[Alert.mark]）。同じアラートで何度も画面をふさがない。 */
-    val acknowledged = MutableStateFlow(emptySet<String>())
+    /** 「確認した」アラートの目印（[Alert.mark]）と、押した時刻。同じアラートで何度も画面をふさがない。 */
+    val acknowledged = MutableStateFlow(emptyMap<String, Instant>())
 
     private var started = false
 
@@ -108,7 +109,8 @@ open class LumaApp : Application() {
      */
     private fun forget() {
         val lines = config.value?.trainLines.orEmpty()
-        acknowledged.value = stillAcknowledged(acknowledged.value, data.monitor.value.alerts, lines, data.trains.value)
+        val still = stillAcknowledged(acknowledged.value.keys, data.monitor.value.alerts, lines, data.trains.value)
+        acknowledged.value = acknowledged.value.filterKeys { it in still }
     }
 
     fun updateSettings(change: (Settings) -> Settings) {

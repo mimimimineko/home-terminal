@@ -15,6 +15,8 @@ data class Alert(
     val source: Source?,
     /** 電車の知らせなら、その重さ。 */
     val train: TrainLevel? = null,
+    /** 電車の知らせなら、その路線。札を出すのに使う。 */
+    val line: TrainLine? = null,
 ) {
     /** 「確認した」の目印。同じアラートが重くなったら、もう一度知らせる。 */
     val mark get() = "${train ?: severity} $id"
@@ -30,7 +32,7 @@ fun trainAlert(line: TrainLine, status: TrainStatus): Alert? {
     val level = TrainLevel.of(status) ?: return null
     // 「運行情報あり」だけでは何が起きたか分からないので、本文から読み取った重さに言いかえる。
     val news = if (Regex("遅|見合|運休|中止").containsMatchIn(status.headline) || level == TrainLevel.NOTICE) status.headline else level.label
-    return Alert("train ${line.id}", "${line.name} $news", status.detail, if (level == TrainLevel.STOP) Severity.CRITICAL else Severity.WARNING, status.at ?: Instant.EPOCH, null, level)
+    return Alert("train ${line.id}", "${line.name} $news", status.detail, if (level == TrainLevel.STOP) Severity.CRITICAL else Severity.WARNING, status.at ?: Instant.EPOCH, null, level, line)
 }
 
 /** 1つの監視サーバーから読んだ状態。watched は見張っている項目の数で、分からなければ null。 */
@@ -76,6 +78,13 @@ data class MonitorState(
     val updatedAt: Instant?
         get() = mainFeed?.second?.updatedAt ?: if (main != null) null else sources.values.map { it.updatedAt ?: return null }.minOrNull()
 }
+
+/**
+ * 「確認した」を押した時刻の控えから、いまも閉じておくものの目印を選ぶ。
+ * 電車の乱れは、続いているあいだ [againMinutes] 分ごとに出し直す。0 なら出し直さない。監視のアラートは出し直さない。
+ */
+fun stillClosed(closed: Map<String, Instant>, now: Instant, againMinutes: Int): Set<String> =
+    closed.filter { (mark, at) -> againMinutes <= 0 || !mark.substringAfter(' ').startsWith("train ") || now < at.plusSeconds(againMinutes * 60L) }.keys
 
 /** まだ続いているアラートの「確認した」だけを残す。 */
 fun stillAcknowledged(marks: Set<String>, alerts: List<Alert>, lines: List<TrainLine>, trains: TrainState): Set<String> {

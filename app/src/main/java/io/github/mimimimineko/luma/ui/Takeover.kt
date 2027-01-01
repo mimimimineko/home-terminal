@@ -71,7 +71,7 @@ fun Takeover(alerts: List<Alert>, data: BoardData, onAcknowledge: () -> Unit) {
                 val age = Duration.between(main.since, data.now.toInstant()).coerceAtLeast(Duration.ZERO)
                 val since = if (main.train != null) listOf("電車", main.label, upper.whenMade(main)).filter { it.isNotEmpty() }.joinToString("、") else "${main.severity.label}、${data.clockTime(main.since)}から${age.words()}"
                 upper.Words(if (main.train == null && data.monitorStale) "$since（更新が止まっています）" else since, cell * 0.42f)
-                Box(Modifier.weight(1f), Alignment.CenterStart) { upper.Big(main.title, numbers = false, max = cell * 1.7f) }
+                Box(Modifier.weight(1f), Alignment.CenterStart) { upper.Signed(main, cell * 1.3f) { upper.Big(main.title, numbers = false, max = cell * 1.7f) } }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(cell * 0.3f)) {
                     Column(Modifier.weight(1f)) {
                         if (main.detail.isNotEmpty()) upper.Words(main.detail, cell * 0.4f, lines = 2)
