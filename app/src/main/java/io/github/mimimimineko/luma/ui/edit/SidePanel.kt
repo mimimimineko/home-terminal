@@ -103,7 +103,7 @@ internal fun SidePanel(
                 Note("押すと、空いているところに入ります。画面の中の項目を押すと、中身や大きさを変えられます。")
                 Palette(state, data, state::add)
             }
-            BoardTab.TEMPLATE -> TemplatePanel(state, data, onGallery)
+            BoardTab.TEMPLATE -> TemplatePanel(state, onGallery)
             BoardTab.SCREEN -> ScreenPanel(state)
             BoardTab.WHOLE -> WholePanel(state, data, onSettings)
         }
@@ -139,33 +139,29 @@ private fun Palette(state: EditorState, data: BoardData, onPick: (ItemKind) -> U
 private val MINI = 76.dp
 
 @Composable
-private fun TemplatePanel(state: EditorState, data: BoardData, onGallery: (Template?) -> Unit) {
+private fun TemplatePanel(state: EditorState, onGallery: (Template?) -> Unit) {
     val theme = Themes.of(state.board.theme)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("画面のひな形", style = MaterialTheme.typography.titleMedium)
         Note("1枚の画面と、順に切り替わる組があわせて${Templates.all.size}種類あります。")
         Button({ onGallery(null) }, Modifier.fillMaxWidth()) { Text("一覧から選ぶ") }
         val some: List<Template> = remember { Templates.groups.take(4).map { g -> Templates.all.first { it.group == g } } }
-        val shown = rememberShown(some.size)
-        CardGrid(some) { i, t, modifier ->
-            MiniCard(t.name, false, { onGallery(t) }, modifier) { if (i < shown) ScreenMini(t.screens.first(), 0, theme, data) else Box(Modifier.height(MINI)) }
+        CardGrid(some) { _, t, modifier ->
+            MiniCard(t.name, false, { onGallery(t) }, modifier) { TemplatePicture(t, 0, theme) }
         }
     }
-    FrameCards("枠のひな形", "1つの枠で、いくつかの情報を順に見せます。押すと、空いているところに入ります。", state, data, state::add)
+    FrameCards("枠のひな形", "1つの枠で、いくつかの情報を順に見せます。押すと、空いているところに入ります。", state, state::add)
 }
 
 /** 枠のひな形の一覧。中で入れ替わるものを、2つまで並べて見せる。 */
 @Composable
-private fun FrameCards(title: String, note: String, state: EditorState, data: BoardData, onPick: (FrameTemplate) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun FrameCards(title: String, note: String, state: EditorState, onPick: (FrameTemplate) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val theme = Themes.of(state.board.theme)
     Text(title, style = MaterialTheme.typography.titleMedium)
     Note(note)
-    val shown = rememberShown(Templates.frames.size)
-    Templates.frames.forEachIndexed { i, frame ->
+    for (frame in Templates.frames) {
         MiniCard(frame.name, false, { onPick(frame) }, Modifier.fillMaxWidth(), "${frame.note}（${stayWords(frame.turnSeconds)}ごと）") {
-            if (i < shown) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (face in frame.faces.take(2)) ItemMini(Item("mini", face.kind, 0, 0, frame.w, frame.h, face.view, options = face.options), state.screen, theme, data, MINI, Modifier.weight(1f))
-            } else Box(Modifier.fillMaxWidth().height(MINI))
+            FramePictures(frame, theme, MINI, 6.dp)
         }
     }
 }
@@ -382,7 +378,7 @@ private fun Turning(state: EditorState, item: Item, at: Int, data: BoardData, on
             for (m in Motions.forTile) Chip(m.label, m.id == item.turnMotion) { choose(m.id) }
         }
     }
-    FrameCards("枠のひな形を入れる", "場所と大きさはそのままで、この枠の中身を、順に見せる組に替えます。", state, data, state::fill)
+    FrameCards("枠のひな形を入れる", "場所と大きさはそのままで、この枠の中身を、順に見せる組に替えます。", state, state::fill)
 }
 
 @Composable

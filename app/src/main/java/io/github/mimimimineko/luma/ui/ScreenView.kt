@@ -1,19 +1,27 @@
 package io.github.mimimimineko.luma.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -24,11 +32,19 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.timeOfDay
@@ -40,7 +56,10 @@ import io.github.mimimimineko.luma.model.ShowWhen
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.ItemScope
+import io.github.mimimimineko.luma.ui.item.LocalPager
+import io.github.mimimimineko.luma.ui.item.Pager
 import io.github.mimimimineko.luma.ui.item.rememberSeconds
+import io.github.mimimimineko.luma.ui.item.rememberTurn
 import io.github.mimimimineko.luma.ui.motion.LocalSide
 import io.github.mimimimineko.luma.ui.motion.MotionHost
 import io.github.mimimimineko.luma.ui.motion.Motions
@@ -51,6 +70,7 @@ import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Mood
 import io.github.mimimimineko.luma.ui.theme.Tone
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -76,9 +96,11 @@ fun Item.shown(data: BoardData): Boolean = facesNow(data).isNotEmpty()
 
 /** 枠の中に、いま見せるもの。 */
 @Composable
-private fun faceNow(item: Item, data: BoardData, seconds: State<Long>, pinned: Int?): Face {
+private fun faceNow(item: Item, data: BoardData, seconds: State<Long>, pinned: Int?, pager: Pager): Face {
     val faces = item.facesNow(data)
-    val turn by remember(faces.size, item.turnSeconds) { derivedStateOf { (seconds.value / item.turnSeconds.coerceAtLeast(1)).mod(faces.size) } }
+    val turning = rememberTurn(faces.size, item.turnSeconds.toLong(), seconds)
+    val turn by remember(turning) { derivedStateOf { turning.now } }
+    SideEffect { pager.faces = turning.takeIf { faces.size > 1 } }
     return pinned?.let { item.faces.getOrNull(it) } ?: faces[turn.coerceIn(faces.indices)]
 }
 
@@ -97,6 +119,8 @@ fun ScreenView(
     foot: Dp = 0.dp,
     /** 入れ替わる枠で、時間によらず見せておくもの。配置画面で編集中のものを止めておくために使う。 */
     faceOf: (Item) -> Int? = { null },
+    /** 枠を手で送れるようにするとき。見本や配置画面では null。 */
+    hand: Hand? = null,
 ) {
     val look = theme.look(mood)
     val side = LocalSide.current
@@ -112,18 +136,67 @@ fun ScreenView(
             val cellH = maxHeight / rows
             val placed = mutableListOf<Placed>()
             for (item in items) if (item.shown(data)) {
-                val now = item.showing(faceNow(item, data, seconds, faceOf(item)))
+                val pager = remember(item.id) { Pager() }
+                val now = item.showing(faceNow(item, data, seconds, faceOf(item), pager))
                 val area = Rect(item.x / cols.toFloat(), item.y / rows.toFloat(), item.right / cols.toFloat(), item.bottom / rows.toFloat())
                 val tone = theme.tone(look, mood, item, area)
                 placed += Placed(now, area, tone.fill)
-                Box(Modifier.offset(cellW * item.x, cellH * item.y).size(cellW * item.w, cellH * item.h)) {
-                    Tile(now, look, tone, data, minOf(cellH, cellW * 1.15f), area, side)
+                val turns = hand != null && pager.turns
+                Box(Modifier.offset(cellW * item.x, cellH * item.y).size(cellW * item.w, cellH * item.h).then(if (turns) Modifier.swipeToTurn(pager, hand) else Modifier)) {
+                    CompositionLocalProvider(LocalPager provides pager) { Tile(now, look, tone, data, minOf(cellH, cellW * 1.15f), area, side) }
+                    // 画面の下には操作の札が出るので、下の端の枠では、それを避けて上に寄せる。
+                    if (turns && hand.shown) TurnButtons(pager, hand, ItemKinds.of(now.kind)?.label.orEmpty(), if (item.bottom == rows) -0.6f else 0f)
                 }
             }
             if (side != null) SideEffect { side.place(placed) }
         }
     }
 }
+
+/** 手で枠を送る操作。[shown] なら、送るボタンを見せる。[onUse] は、送るたびに呼ばれる。 */
+class Hand(val shown: Boolean, val onUse: () -> Unit)
+
+/** 上へ払うと次、下へ払うと前。横に払うのは画面の切り替え、押すのは操作の札に使っているので、縦だけを使う。 */
+@Composable
+private fun Modifier.swipeToTurn(pager: Pager, hand: Hand): Modifier {
+    val use by rememberUpdatedState(hand.onUse)
+    return pointerInput(pager) {
+        var moved = 0f
+        detectVerticalDragGestures(
+            onDragStart = { moved = 0f },
+            onDragEnd = {
+                if (abs(moved) > TURN_DP.dp.toPx()) {
+                    if (moved < 0) pager.next() else pager.back()
+                    use()
+                }
+            },
+        ) { _, dy -> moved += dy }
+    }
+}
+
+@Composable
+private fun BoxScope.TurnButtons(pager: Pager, hand: Hand, name: String, height: Float) {
+    for (next in listOf(false, true)) Box(
+        Modifier.align(BiasAlignment(if (next) 1f else -1f, height)).padding(2.dp).size(48.dp).clip(CircleShape).background(Color(0xF2FFFFFF)).border(1.dp, Color(0x3310262E), CircleShape)
+            .clickable(role = Role.Button) {
+                if (next) pager.next() else pager.back()
+                hand.onUse()
+            }
+            .semantics { contentDescription = "${name}の${if (next) "次" else "前"}を見る" }
+            .drawBehind {
+                val x = size.width / 2
+                val reach = size.width * 0.09f * if (next) 1 else -1
+                val path = Path().apply {
+                    moveTo(x - reach, size.height * 0.34f)
+                    lineTo(x + reach, size.height / 2)
+                    lineTo(x - reach, size.height * 0.66f)
+                }
+                drawPath(path, Color(0xFF10262E), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            },
+    )
+}
+
+private const val TURN_DP = 24
 
 /** 文字も記号もグラフも同じように縁取る。中身の形を [color] で塗り、少しずつずらして下に重ねる。 */
 private fun Modifier.halo(color: Color, width: Dp): Modifier = drawWithCache {

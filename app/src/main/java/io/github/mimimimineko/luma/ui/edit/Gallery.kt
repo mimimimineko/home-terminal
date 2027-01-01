@@ -3,6 +3,7 @@ package io.github.mimimimineko.luma.ui.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,13 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.model.Template
 import io.github.mimimimineko.luma.model.Templates
-import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.settings.Note
+import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Themes
 
-/** 画面のひな形の一覧。いまのテーマと、いま届いている情報で描くので、選んだあとの姿がそのまま見える。 */
+/** 画面のひな形の一覧。いまのテーマで、見本の情報を使って先に描いておいた絵を並べる。 */
 @Composable
-internal fun Gallery(state: EditorState, data: BoardData, wide: Boolean, start: Template?, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
+internal fun Gallery(state: EditorState, wide: Boolean, start: Template?, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
     val theme = Themes.of(state.board.theme)
     var group by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(start) }
@@ -50,7 +51,7 @@ internal fun Gallery(state: EditorState, data: BoardData, wide: Boolean, start: 
             OutlinedButton(onClose) { Text("やめる") }
         }
         val chosen = open
-        if (chosen != null) Chosen(state, chosen, data, wide, onClose) else {
+        if (chosen != null) Chosen(state, chosen, wide, onClose) else {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 Chip("すべて", group == null) { group = null }
                 for (g in Templates.groups) Chip(g, g == group) { group = g }
@@ -61,7 +62,7 @@ internal fun Gallery(state: EditorState, data: BoardData, wide: Boolean, start: 
                 items(all, { it.name }, { GridItemSpan(if (it.screens.size > 1) maxLineSpan else 1) }) { t ->
                     MiniCard(t.name, false, { open = t }, note = t.note) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            t.screens.forEachIndexed { i, s -> ScreenMini(s, i, theme, data, Modifier.weight(1f)) }
+                            for (i in t.screens.indices) TemplatePicture(t, i, theme, Modifier.weight(1f))
                             if (wide) repeat((4 - t.screens.size).takeIf { t.screens.size > 1 } ?: 0) { Row(Modifier.weight(1f)) {} }
                         }
                     }
@@ -71,9 +72,16 @@ internal fun Gallery(state: EditorState, data: BoardData, wide: Boolean, start: 
     }
 }
 
+/** 大きく見せる1枚だけは、細かいところまで見えるように本物の描き方で描く。描けるまでは絵を出しておく。 */
+@Composable
+private fun Large(template: Template, page: Int, theme: LumaTheme) = Box {
+    TemplatePicture(template, page, theme)
+    if (rememberShown(1, template, page) > 0) ScreenMini(template.screens[page], page, theme, sampleBoard)
+}
+
 /** 選んだひな形を大きく見せ、どこに使うかを決める。 */
 @Composable
-private fun Chosen(state: EditorState, template: Template, data: BoardData, wide: Boolean, onDone: () -> Unit) {
+private fun Chosen(state: EditorState, template: Template, wide: Boolean, onDone: () -> Unit) {
     var page by remember(template) { mutableIntStateOf(0) }
     val theme = Themes.of(state.board.theme)
     val many = template.screens.size > 1
@@ -83,9 +91,9 @@ private fun Chosen(state: EditorState, template: Template, data: BoardData, wide
     }
     val picture = @Composable { modifier: Modifier ->
         Column(modifier, Arrangement.spacedBy(10.dp)) {
-            ScreenMini(template.screens[page], page, theme, data)
+            Large(template, page, theme)
             if (many) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                template.screens.forEachIndexed { i, s -> MiniCard("${i + 1}枚目", i == page, { page = i }, Modifier.width(if (wide) 150.dp else 80.dp)) { ScreenMini(s, i, theme, data) } }
+                for (i in template.screens.indices) MiniCard("${i + 1}枚目", i == page, { page = i }, Modifier.width(if (wide) 150.dp else 80.dp)) { TemplatePicture(template, i, theme) }
             }
         }
     }
@@ -100,6 +108,7 @@ private fun Chosen(state: EditorState, template: Template, data: BoardData, wide
                 Button({ done { state.useTemplate(template.screens.single()) } }, Modifier.fillMaxWidth()) { Text("いまの画面と置き換える") }
                 OutlinedButton({ done { state.addTemplate(template.screens) } }, Modifier.fillMaxWidth()) { Text("新しい画面として足す") }
             }
+            Note("見本の情報で描いています。置くと、いまの情報に変わります。")
             Note("あとから項目ごとに直せます。「元に戻す」で、選ぶ前に戻ります。")
         }
     }

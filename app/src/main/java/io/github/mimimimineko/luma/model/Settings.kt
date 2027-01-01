@@ -81,6 +81,8 @@ data class TrainAlerts(
     val untilMinute: Int = 10 * 60,
     /** 土日と祝日は知らせない。 */
     val workdaysOnly: Boolean = false,
+    /** 「確認した」で閉じたあと、乱れが続いていれば出し直すまでの分。0 なら出し直さない。 */
+    val againMinutes: Int = 30,
     /** 知らせない路線の ID。 */
     val muted: Set<String> = emptySet(),
 ) {

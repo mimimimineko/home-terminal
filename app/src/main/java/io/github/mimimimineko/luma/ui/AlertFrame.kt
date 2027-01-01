@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -61,7 +62,9 @@ import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemScope
+import io.github.mimimimineko.luma.ui.item.LineBadge
 import io.github.mimimimineko.luma.ui.item.Words
+import io.github.mimimimineko.luma.ui.item.hasBadge
 import io.github.mimimimineko.luma.ui.theme.Tone
 import java.time.Instant
 
@@ -76,6 +79,8 @@ data class AlertPlan(
     val blink: Severity? = null,
     /** 「確認した」で閉じるもの。 */
     val shown: List<Alert> = emptyList(),
+    /** 「確認した」で閉じたが、まだ続いているもの。画面を触ると出るボタンで、もう一度出せる。 */
+    val closed: List<Alert> = emptyList(),
 ) {
     val blinkOnly get() = blink != null && shape == AlertShape.NONE
 
@@ -87,13 +92,13 @@ data class AlertPlan(
         /** [alerts] は重い順。 */
         fun of(alerts: List<Alert>, settings: Settings, acknowledged: Set<String> = emptySet()): AlertPlan {
             fun Alert.sign() = train?.let(settings.trainAlerts::signOf) ?: settings.signOf(severity)
-            val waiting = alerts.filter { it.sign().visible && it.mark !in acknowledged }
+            val (closed, waiting) = alerts.filter { it.sign().visible }.partition { it.mark in acknowledged }
             val full = waiting.filter { it.sign().shape == AlertShape.FULL }
             val shown = full.ifEmpty { waiting }
             val band = if (full.isEmpty()) waiting.filter { it.sign().shape != AlertShape.NONE } else emptyList()
             return AlertPlan(
                 full, band, shown.map { it.sign().shape }.firstOrNull { it != AlertShape.NONE } ?: AlertShape.NONE,
-                shown.filter { it.sign().blink }.maxOfOrNull { it.severity }, shown,
+                shown.filter { it.sign().blink }.maxOfOrNull { it.severity }, shown, closed,
             )
         }
     }
@@ -104,7 +109,7 @@ fun sampleAlert(severity: Severity, now: Instant) =
     Alert("sample", "これは試し表示です", "本物のアラートは、ここに名前と場所が出ます", severity, now, Source.ZABBIX)
 
 fun sampleTrain(level: TrainLevel, now: Instant) = trainAlert(
-    TrainLine("sample", "見本線", ""),
+    TrainLine("sample", "見本線", "", "MH", "#1A659C"),
     when (level) {
         TrainLevel.STOP -> TrainStatus(false, "運転見合わせ", "これは試し表示です。本物の知らせでは、ここに理由や見込みが出ます", now)
         TrainLevel.DELAY -> TrainStatus(false, "遅延", "これは試し表示です。本物の知らせでは、ここに理由や遅れの時間が出ます", now)
@@ -157,7 +162,7 @@ fun AlertFrame(plan: AlertPlan, data: BoardData, onAcknowledge: () -> Unit, cont
                     )
                 }
                 AlertShape.BANNER -> scope.Banner(plan.band, portrait, onAcknowledge, Modifier.fillMaxWidth().height(banner).background(fill).padding(top = notch).then(inner))
-                AlertShape.TICKER -> scope.Ticker(plan.band, moving, onAcknowledge, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(ticker).background(fill))
+                AlertShape.TICKER -> scope.Ticker(plan.band, portrait, moving, onAcknowledge, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(ticker).background(fill))
                 AlertShape.FULL, AlertShape.NONE -> Unit
             }
         }
@@ -181,6 +186,22 @@ private fun ItemScope.Badge(alert: Alert, size: Dp) = Box(Modifier.background(al
     Words(alert.label, size, colorOf(alert.severity))
 }
 
+/** 路線の札。帯の色に沈まないよう、白い台に載せる。 */
+@Composable
+internal fun ItemScope.Plaque(line: TrainLine, height: Dp) = Box(Modifier.background(Color.White, RoundedCornerShape(height * 0.14f)).padding(height * 0.08f)) {
+    LineBadge(line, data.settings.signShapes[line.operator], height * 0.84f, font = look.words)
+}
+
+/** 札のある路線だけ、名前の前に札を置く。 */
+@Composable
+internal fun ItemScope.Signed(alert: Alert, height: Dp, modifier: Modifier = Modifier, title: @Composable () -> Unit) {
+    val line = alert.line?.takeIf { it.hasBadge }
+    Row(modifier, Arrangement.spacedBy(height * 0.25f), Alignment.CenterVertically) {
+        if (line != null) Plaque(line, height)
+        title()
+    }
+}
+
 /** L字の縦の帯。 */
 @Composable
 private fun ItemScope.Side(alerts: List<Alert>, portrait: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
@@ -200,7 +221,7 @@ private fun ItemScope.Foot(alerts: List<Alert>, portrait: Boolean, onAcknowledge
     Row(modifier.padding(horizontal = cell * 0.35f, vertical = cell * 0.1f), Arrangement.spacedBy(cell * 0.3f), Alignment.CenterVertically) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(cell * 0.04f)) {
             val main = alerts.first()
-            Words(main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            Signed(main, cell * if (portrait) 0.6f else 0.66f) { Words(main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1) }
             val more = others(alerts)
             if (portrait) {
                 Words(detail(main), cell * 0.3f)
@@ -216,7 +237,9 @@ private fun ItemScope.Banner(alerts: List<Alert>, portrait: Boolean, onAcknowled
         val main = alerts.first()
         if (!portrait) Badge(main, cell * 0.5f)
         Column(Modifier.weight(1f), Arrangement.spacedBy(cell * 0.04f)) {
-            Words(if (portrait && main.train == null) "${main.label}: ${main.title}" else main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            Signed(main, cell * if (portrait) 0.6f else 0.66f) {
+                Words(if (portrait && main.train == null) "${main.label}: ${main.title}" else main.title, cell * if (portrait) 0.42f else 0.52f, lines = if (portrait) 2 else 1)
+            }
             val more = others(alerts)
             if (portrait) {
                 Words(detail(main), cell * 0.3f)
@@ -226,38 +249,60 @@ private fun ItemScope.Banner(alerts: List<Alert>, portrait: Boolean, onAcknowled
         Confirm(onAcknowledge)
     }
 
-/** 右から左へ流れるテロップ。動きを止めている端末では、流さずに出す。 */
+/**
+ * 右から左へ流れるテロップ。動きを止めている端末では、流さずに出す。
+ * 左には、いちばん重いものの重さと、同じ重さの路線の札を並べる。流れる文にも、路線ごとに札を付ける。
+ */
 @Composable
-private fun ItemScope.Ticker(alerts: List<Alert>, moving: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
+private fun ItemScope.Ticker(alerts: List<Alert>, portrait: Boolean, moving: Boolean, onAcknowledge: () -> Unit, modifier: Modifier) =
     Row(modifier.padding(horizontal = cell * 0.2f), Arrangement.spacedBy(cell * 0.25f), Alignment.CenterVertically) {
-        Badge(alerts.first(), cell * 0.38f)
-        val rest = alerts.size - TICKER_ALERTS
-        val text = alerts.take(TICKER_ALERTS).mapIndexed { i, a -> (if (i == 0) "" else "【${a.label}】") + "${a.title}　${detail(a)}" }
-            .joinToString("　　　") + if (rest > 0) "　　　ほかに${rest}件" else ""
-        if (!moving) Words(text, cell * 0.42f, modifier = Modifier.weight(1f))
-        else Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), Alignment.CenterStart) { Crawl(text) }
+        val main = alerts.first()
+        val same = if (main.train == null) emptyList() else alerts.filter { it.train == main.train }.mapNotNull { it.line }.filter { it.hasBadge }
+        // 縦長では文の流れる幅がなくなるので1つだけ。ほかの路線の札は、流れる文の中に出る。
+        val signs = if (portrait) same.take(1) else if (same.size <= TICKER_SIGNS) same else same.take(TICKER_SIGNS - 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(cell * 0.1f), verticalAlignment = Alignment.CenterVertically) {
+            Badge(main, cell * if (portrait) 0.34f else 0.38f)
+            for (line in signs) Plaque(line, cell * if (portrait) 0.5f else 0.56f)
+            if (!portrait && same.size > signs.size) Words("+${same.size - signs.size}", cell * 0.34f)
+        }
+        val shown = alerts.take(TICKER_ALERTS)
+        val rest = if (alerts.size > shown.size) "ほかに${alerts.size - shown.size}件" else ""
+        val texts = shown.mapIndexed { i, a -> (if (i == 0 || a.label == shown[i - 1].label) "" else "【${a.label}】") to "${a.title}　${detail(a)}" }
+        if (!moving) Words(texts.joinToString("　　　") { it.first + it.second } + if (rest.isEmpty()) "" else "　　　$rest", cell * 0.42f, modifier = Modifier.weight(1f))
+        else Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), Alignment.CenterStart) {
+            Crawl(texts to rest) {
+                shown.forEachIndexed { i, a ->
+                    val (label, text) = texts[i]
+                    Row(Modifier.padding(end = cell * 1.2f), Arrangement.spacedBy(cell * 0.12f), Alignment.CenterVertically) {
+                        if (label.isNotEmpty()) Words(label, cell * 0.42f)
+                        Signed(a, cell * 0.5f) { Words(text, cell * 0.42f) }
+                    }
+                }
+                if (rest.isNotEmpty()) Words(rest, cell * 0.42f)
+            }
+        }
         Confirm(onAcknowledge)
     }
 
+/** [content] を流す。[words] が変わったら、初めから流し直す。 */
 @Composable
-private fun ItemScope.Crawl(text: String) = BoxWithConstraints {
+private fun ItemScope.Crawl(words: Any, content: @Composable () -> Unit) = BoxWithConstraints {
     val view = constraints.maxWidth
-    var wide by remember(text) { mutableIntStateOf(0) }
+    var wide by remember(words) { mutableIntStateOf(0) }
     val speed = with(LocalDensity.current) { (cell * TICKER_CELLS_PER_SECOND).toPx() }
     val travel by rememberUpdatedState(view + wide)
-    var moved by remember(text) { mutableFloatStateOf(0f) }
-    LaunchedEffect(text, speed) {
+    var moved by remember(words) { mutableFloatStateOf(0f) }
+    LaunchedEffect(words, speed) {
         var last = withFrameNanos { it }
         while (true) withFrameNanos { t ->
             moved = (moved + (t - last) / 1e9f * speed).mod(travel.coerceAtLeast(1).toFloat())
             last = t
         }
     }
-    Words(
-        text, cell * 0.42f,
-        modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).onSizeChanged { wide = it.width }
-            .graphicsLayer { translationX = view - moved },
-    )
+    Row(
+        Modifier.wrapContentWidth(Alignment.Start, unbounded = true).onSizeChanged { wide = it.width }.graphicsLayer { translationX = view - moved },
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
 }
 
 /** 画面のふちをゆっくり点滅させる。光の刺激にならないよう、1秒に1回より遅くする。触る操作は下へ通す。 */
@@ -288,5 +333,6 @@ private fun Glow(color: Color, strength: State<Float>) = Box(
 
 private val red = Color(0xFFC40018)
 private const val TICKER_ALERTS = 8
+private const val TICKER_SIGNS = 4
 private const val TICKER_CELLS_PER_SECOND = 1.6f
 private const val BLINK_MILLIS = 1_800
