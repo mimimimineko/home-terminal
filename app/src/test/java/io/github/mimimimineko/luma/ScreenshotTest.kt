@@ -511,8 +511,7 @@ class ScreenshotTest {
         }
     }
 
-    private fun edit(name: String, screen: String = "day-2", steps: () -> Unit) {
-        val data = Samples.data(sky = Sky.SUNNY)
+    private fun edit(name: String, screen: String = "day-2", data: BoardData = Samples.data(sky = Sky.SUNNY), steps: () -> Unit) {
         shoot(name, data) { EditorScreen(Board("nature"), data, "day", screen, {}, {}) }
         steps()
         compose.mainClock.advanceTimeBy(800)
@@ -536,6 +535,7 @@ class ScreenshotTest {
 
     @Test fun editorExamples() = edit("editor-examples") { press("雨の予報"); tap("ことば"); tap("例を見る"); scrollTo("いま降っていて、やむとき") }
     @Test fun editorCountdown() = edit("editor-countdown") { tap("＋ 画面"); tap("カウントダウン"); tap("給料日"); scrollTo("毎月の何日") }
+    @Test fun editorTrain() = edit("edit-trains", "day-1", Samples.data(sky = Sky.SUNNY).let { d -> d.copy(trains = TrainState(mapOf(TrainLine.OPEN[0].id to late, TrainLine.OPEN[1].id to fine).mapValues { Feed(it.value.copy(at = d.now.minusMinutes(1).toInstant()), d.now.toInstant()) })) }) { press("電車の運行状況") }
     @Test fun editorPhrase() = edit("editor-phrase") { tap("＋ 画面"); tap("文字とことば"); tap("おまかせ・長い文") }
     @Test fun editorTurning() = edit("editor-turning") { press("いまの天気"); tap("動き"); tap("天気ひとまわり") }
 
