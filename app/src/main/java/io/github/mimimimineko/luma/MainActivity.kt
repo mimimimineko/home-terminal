@@ -46,6 +46,7 @@ import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
 import io.github.mimimimineko.luma.ui.rememberMinute
 import io.github.mimimimineko.luma.ui.sampleAlert
+import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
 import kotlinx.coroutines.delay
@@ -121,12 +122,19 @@ private fun Root(app: LumaApp) {
 
     var place by rememberSaveable { mutableStateOf(Place.HOME) }
     var editing by rememberSaveable { mutableStateOf("" to "") }
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
+    var backToEdit by rememberSaveable { mutableStateOf(false) }
     val data = BoardData(now, loaded.settings, weather, monitor, trains, phone)
     val alerts = AlertPlan.of(monitor.alerts, loaded.settings, acknowledged)
     var trial by remember { mutableStateOf<Severity?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。
     LaunchedEffect(place) { if (place != Place.HOME) app.display.peek(SETTING_MILLIS) }
-    BackHandler(place != Place.HOME) { place = Place.HOME }
+    val closeSettings = {
+        place = if (backToEdit) Place.EDIT else Place.HOME
+        backToEdit = false
+    }
+    BackHandler(place != Place.HOME) { if (place == Place.SETTINGS) closeSettings() else place = Place.HOME }
 
     when (place) {
         Place.HOME -> Home(
@@ -140,7 +148,10 @@ private fun Root(app: LumaApp) {
                 editing = scene to screen
                 place = Place.EDIT
             },
-            onSettings = { place = Place.SETTINGS },
+            onSettings = {
+                page = it
+                place = Place.SETTINGS
+            },
         )
         Place.EDIT -> EditorScreen(
             board = loaded.board,
@@ -149,8 +160,27 @@ private fun Root(app: LumaApp) {
             screenId = editing.second,
             onChange = { board -> app.updateBoard { board } },
             onClose = { place = Place.HOME },
+            finder = app.lines,
+            onSettings = { to, scene, screen ->
+                editing = scene to screen
+                page = to
+                backToEdit = true
+                place = Place.SETTINGS
+            },
         )
-        Place.SETTINGS -> SettingsScreen(app, loaded, data, onTrial = { trial = it }, onClose = { place = Place.HOME })
+        Place.SETTINGS -> SettingsScreen(
+            app, loaded, data,
+            onTrial = { trial = it },
+            onClose = closeSettings,
+            onEdit = {
+                if (!backToEdit) editing = loaded.board.sceneAt(now.hour * 60 + now.minute).id to ""
+                backToEdit = false
+                place = Place.EDIT
+            },
+            page = page,
+            onPage = { page = it },
+            closeLabel = if (backToEdit) "配置に戻る" else "閉じる",
+        )
     }
 
     // 設定で選んだ知らせ方を、見本のアラートで試す。設定は下に開いたままにしておく。
@@ -163,7 +193,7 @@ private fun Root(app: LumaApp) {
         BackHandler(onBack = end)
         val sample = remember(severity) { sampleAlert(severity, now.toInstant()) }
         val told = data.copy(monitor = MonitorState(mapOf(sample.source to Feed(SourceStatus(listOf(sample), null), sample.since))))
-        Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { _, _ -> end() }, end)
+        Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { _, _ -> end() }, { end() })
     }
 
     // 鳴っているあいだは何より前に出す。その前後の演出は、重大なアラートや設定の作業をふさがない。

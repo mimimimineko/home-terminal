@@ -13,16 +13,28 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** 運行状況を出す路線。[id] は公共交通オープンデータセンターの路線の名前。 */
 @Serializable
-data class TrainLine(val id: String, val name: String, val operator: String) {
+data class TrainLine(
+    val id: String,
+    val name: String,
+    val operator: String,
+    /** 路線記号（JK など）。空なら [LineMarks] の控えを使う。 */
+    val code: String = "",
+    /** 路線カラー。「#00B2E5」の形。空なら [LineMarks] の控えを使う。 */
+    val color: String = "",
+) {
     companion object {
         val KEIHIN_TOHOKU = TrainLine("odpt.Railway:JR-East.KeihinTohokuNegishi", "京浜東北線", "JR-East")
+
+        /** 何も用意しなくても見られる路線。最初の画面に出す。 */
+        val OPEN = listOf(TrainLine("odpt.Railway:Toei.Oedo", "大江戸線", "Toei"), TrainLine("odpt.Railway:Toei.Shinjuku", "新宿線", "Toei"))
     }
 }
 
-/** 公共交通オープンデータセンターの2つの窓口。それぞれ別のアクセストークンがいる。 */
-enum class TrainDesk(val secret: String, val label: String, val url: String) {
+/** 公共交通オープンデータセンターの窓口。[secret] が null の窓口は、アクセストークンなしで使える。 */
+enum class TrainDesk(val secret: String?, val label: String, val url: String) {
     CHALLENGE("ODPT_CHALLENGE", "チャレンジ2026のアクセストークン", "https://api-challenge.odpt.org/api/v4/"),
     STANDARD("ODPT", "通常のアクセストークン", "https://api.odpt.org/api/v4/"),
+    OPEN(null, "トークンなし", "https://api-public.odpt.org/api/v4/"),
 }
 
 /** [status] は運行情報を出している名前。JR東日本だけ、路線の会社と違う。 */
@@ -34,7 +46,7 @@ enum class TrainOperator(val id: String, val label: String, val desk: TrainDesk,
     SEIBU("Seibu", "西武", TrainDesk.CHALLENGE),
     KEIO("Keio", "京王", TrainDesk.CHALLENGE),
     TOKYO_METRO("TokyoMetro", "東京メトロ", TrainDesk.STANDARD),
-    TOEI("Toei", "都営", TrainDesk.STANDARD),
+    TOEI("Toei", "都営", TrainDesk.OPEN),
     YOKOHAMA("YokohamaMunicipal", "横浜市営地下鉄", TrainDesk.STANDARD),
     TWR("TWR", "りんかい線", TrainDesk.STANDARD),
     MIR("MIR", "つくばエクスプレス", TrainDesk.STANDARD),
@@ -46,15 +58,18 @@ enum class TrainOperator(val id: String, val label: String, val desk: TrainDesk,
     }
 }
 
-/** 路線の様子。[normal] が false なら、遅れや運休などの知らせがある。 */
-data class TrainStatus(val normal: Boolean, val headline: String, val detail: String, val at: Instant?)
+/**
+ * 路線の様子。[normal] が false なら、遅れや運休などの知らせがある。
+ * [at] は情報が作られた時刻、[until] は使ってよい期限。どちらも、開発者ガイドラインで守るように決められている。
+ */
+data class TrainStatus(val normal: Boolean, val headline: String, val detail: String, val at: Instant?, val until: Instant? = null)
 
 /** 画面が見る運行状況の全体。路線の並びは設定の順。 */
 data class TrainState(val lines: Map<String, Feed<TrainStatus>> = emptyMap())
 
 class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String = { it.url }) {
     /** [lines] は同じ会社の路線。届いた中に路線がなければ「情報なし」にし、平常とは言わない。 */
-    suspend fun status(operator: TrainOperator, lines: List<TrainLine>, token: String, now: Instant): Map<String, TrainStatus> {
+    suspend fun status(operator: TrainOperator, lines: List<TrainLine>, token: String?, now: Instant): Map<String, TrainStatus> {
         val all = ask(operator.desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }
             .filter { info -> info.valid?.instant()?.isBefore(now) != true }
         // 京急や西武は路線ごとに分けず、会社全体で1件だけを出す。
@@ -64,14 +79,27 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         }
     }
 
-    suspend fun lines(operator: TrainOperator, token: String): List<TrainLine> =
-        ask(operator.desk, "odpt:Railway", operator.id, token) { LumaJson.decodeFromString<List<Railway>>(it) }
-            .map { TrainLine(it.id, it.names.words() ?: it.title ?: it.id.substringAfterLast('.'), operator.id) }
+    /** つながるかを、実際に使う2種類のデータで確かめる。つながらなければ理由を投げる。 */
+    suspend fun check(desk: TrainDesk, token: String?): String {
+        val operator = when (desk) {
+            TrainDesk.CHALLENGE -> TrainOperator.JR_EAST
+            TrainDesk.STANDARD -> TrainOperator.TOKYO_METRO
+            TrainDesk.OPEN -> TrainOperator.TOEI
+        }
+        val lines = lines(operator, token).size
+        val news = ask(desk, "odpt:TrainInformation", operator.status, token) { LumaJson.decodeFromString<List<Information>>(it) }.size
+        if (lines == 0 && news == 0) throw SourceException("つながりましたが、${operator.label}のデータが届きません")
+        return "${operator.label}の路線 $lines、運行情報 ${news}件"
+    }
 
-    private suspend fun <T> ask(desk: TrainDesk, kind: String, operator: String, token: String, parse: (String) -> T): T {
+    suspend fun lines(operator: TrainOperator, token: String?): List<TrainLine> =
+        ask(operator.desk, "odpt:Railway", operator.id, token) { LumaJson.decodeFromString<List<Railway>>(it) }
+            .map { TrainLine(it.id, it.names.words() ?: it.title ?: it.id.substringAfterLast('.'), operator.id, it.code.orEmpty(), it.color?.takeIf { c -> parseColor(c) != null }.orEmpty()) }
+
+    private suspend fun <T> ask(desk: TrainDesk, kind: String, operator: String, token: String?, parse: (String) -> T): T {
         val address = (url(desk) + kind).toHttpUrl().newBuilder()
             .addQueryParameter("odpt:operator", "odpt.Operator:$operator")
-            .addQueryParameter("acl:consumerKey", token.trim())
+            .apply { if (desk.secret != null) addQueryParameter("acl:consumerKey", token.orEmpty().trim()) }
             .build()
         val text = http.get(address)
         return reading { parse(text) }
@@ -83,10 +111,9 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         @SerialName("odpt:trainInformationStatus") val status: JsonElement? = null,
         @SerialName("odpt:trainInformationText") val text: JsonElement? = null,
         @SerialName("dc:date") val date: String? = null,
-        @SerialName("odpt:timeOfOrigin") val origin: String? = null,
         @SerialName("dct:valid") val valid: String? = null,
     ) {
-        fun read(): TrainStatus = judge(status.words().orEmpty(), text.words().orEmpty(), (origin ?: date)?.instant())
+        fun read(): TrainStatus = judge(status.words().orEmpty(), text.words().orEmpty(), date?.instant()).copy(until = valid?.instant())
     }
 
     @Serializable
@@ -94,6 +121,8 @@ class OdptTrains(private val http: Http, private val url: (TrainDesk) -> String 
         @SerialName("owl:sameAs") val id: String,
         @SerialName("dc:title") val title: String? = null,
         @SerialName("odpt:railwayTitle") val names: JsonElement? = null,
+        @SerialName("odpt:lineCode") val code: String? = null,
+        @SerialName("odpt:color") val color: String? = null,
     )
 
     companion object {

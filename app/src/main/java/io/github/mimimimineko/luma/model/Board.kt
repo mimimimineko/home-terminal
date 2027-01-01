@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.model
 
+import java.util.UUID
 import kotlinx.serialization.Serializable
 
 /** 画面に置いた1つの項目。座標は 12x8 マスの単位。 */
@@ -75,8 +76,17 @@ data class Scene(
 data class Board(
     val theme: String = "nature",
     val scenes: List<Scene> = Defaults.scenes,
+    /** 時間帯で分けずに1日中使う配置。null なら、時間帯ごとに切り替える。ほかの時間帯の配置も消さずに残す。 */
+    val allDay: String? = null,
 ) {
+    private val only: Scene? get() = scenes.firstOrNull { it.id == allDay }
+    val split: Boolean get() = only == null
+
+    /** 実際に画面へ出る時間帯。 */
+    val scenesInUse: List<Scene> get() = only?.let(::listOf) ?: scenes
+
     fun sceneAt(minuteOfDay: Int): Scene {
+        only?.let { return it }
         val sorted = scenes.sortedBy { it.startMinute }
         return sorted.lastOrNull { it.startMinute <= minuteOfDay } ?: sorted.last()
     }
@@ -86,4 +96,17 @@ data class Board(
 
     fun updateScene(sceneId: String, change: (Scene) -> Scene): Board =
         copy(scenes = scenes.map { if (it.id == sceneId) change(it) else it })
+
+    /** [from] の画面をすべて、[to] の時間帯へ上書きする。始まる時刻は変えない。 */
+    fun copyScene(from: String, to: Set<String>): Board {
+        val source = scenes.first { it.id == from }
+        return copy(
+            scenes = scenes.map { scene ->
+                if (scene.id == from || scene.id !in to) scene
+                else scene.copy(screens = source.screens.map { s -> s.copy(id = newId(), items = s.items.map { it.copy(id = newId()) }) })
+            },
+        )
+    }
+
+    private fun newId() = UUID.randomUUID().toString()
 }

@@ -3,12 +3,28 @@ package io.github.mimimimineko.luma
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.OdptTrains
+import io.github.mimimimineko.luma.data.SourceException
+import io.github.mimimimineko.luma.data.TrainDesk
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainOperator
+import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
+import io.github.mimimimineko.luma.data.argb
+import io.github.mimimimineko.luma.data.parseColor
+import io.github.mimimimineko.luma.data.sign
+import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.LumaConfig
+import io.github.mimimimineko.luma.model.Scene
+import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.item.contrast
+import io.github.mimimimineko.luma.ui.item.linesFor
+import io.github.mimimimineko.luma.ui.item.readable
 import io.github.mimimimineko.luma.ui.item.trainWords
+import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlinx.coroutines.test.runTest
@@ -17,6 +33,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,6 +84,35 @@ class TrainsTest {
         assertTrue(odpt.status(TrainOperator.KEIKYU, listOf(line), "k", now)[line.id]!!.normal)
     }
 
+    /** 2027年1月1日に、実際の窓口から届いたものの写し。 */
+    @Test
+    fun toeiWorksWithoutAToken() = runTest {
+        reply(
+            """[{"@id":"urn:uuid:9979ed3b-e9c7-477b-9b83-9e2fc8f90784","@type":"odpt:TrainInformation","dc:date":"2027-01-01T22:32:00+09:00",
+            "@context":"http://vocab.odpt.org/context_odpt_TrainInformation.jsonld","dct:valid":"2027-01-01T22:37:00+09:00",
+            "owl:sameAs":"odpt.TrainInformation:Toei.Oedo","odpt:railway":"odpt.Railway:Toei.Oedo","odpt:operator":"odpt.Operator:Toei",
+            "odpt:timeOfOrigin":"2026-12-31T09:08:00+09:00","odpt:trainInformationText":{"ja":"現在、１５分以上の遅延はありません。"}}]""",
+        )
+        val line = TrainLine.OPEN.first()
+        val status = odpt.status(TrainOperator.TOEI, listOf(line), null, Instant.parse("2027-01-01T13:33:00Z"))[line.id]!!
+        assertTrue(status.normal)
+        assertEquals("情報が作られた時刻を出す。遅れが始まった時刻ではない", Instant.parse("2027-01-01T13:32:00Z"), status.at)
+        assertEquals(Instant.parse("2027-01-01T13:37:00Z"), status.until)
+        assertNull(server.takeRequest().url.queryParameter("acl:consumerKey"))
+    }
+
+    @Test
+    fun newsIsNotUsedAfterItsLimit() {
+        val base = Samples.data(LocalDateTime.of(2027, 1, 5, 7, 0))
+        val line = TrainLine.OPEN.first()
+        fun until(minutes: Long) = base.copy(
+            settings = base.settings.copy(trains = listOf(line)),
+            trains = TrainState(mapOf(line.id to Feed(TrainStatus(true, "平常運転", "", null, base.now.plusMinutes(minutes).toInstant()), base.now.toInstant()))),
+        ).trainWords().single().headline
+        assertEquals("平常運転", until(1))
+        assertEquals("不明", until(-1))
+    }
+
     @Test
     fun wordsAreJudgedCarefully() {
         fun judge(text: String, status: String = "") = OdptTrains.judge(status, text, null)
@@ -82,10 +128,61 @@ class TrainsTest {
     fun oldNewsIsNotShownAsCurrent() {
         val base = Samples.data(LocalDateTime.of(2027, 1, 5, 7, 0))
         fun at(minutes: Long): BoardData = base.copy(
+            settings = base.settings.copy(trains = listOf(keihin)),
             trains = TrainState(mapOf(keihin.id to Feed(TrainStatus(true, "平常運転", "", null), base.now.minusMinutes(minutes).toInstant()))),
         )
         assertEquals("平常運転", at(3).trainWords().single().headline)
         assertEquals("不明", at(30).trainWords().single().headline)
-        assertEquals("確認中", base.trainWords().single().headline)
+        assertEquals("確認中", base.trainWords().first().headline)
+    }
+
+    /** 2027年1月1日の都営の一覧にあった値。荒川線には色がない。 */
+    @Test
+    fun linesBringTheirSignsAndColors() = runTest {
+        reply(
+            """[{"owl:sameAs":"odpt.Railway:Toei.Oedo","dc:title":"大江戸線","odpt:lineCode":"E","odpt:color":"#CF3366"},
+            {"owl:sameAs":"odpt.Railway:Toei.Arakawa","dc:title":"東京さくらトラム（都電荒川線）","odpt:lineCode":"SA"}]""",
+        )
+        val (oedo, arakawa) = odpt.lines(TrainOperator.TOEI, null)
+        assertEquals("E" to 0xFFCF3366.toInt(), oedo.sign to oedo.argb)
+        assertEquals("SA" to null, arakawa.sign to arakawa.argb)
+        assertEquals("前の版で選んだ路線にも色が付く", 0xFFCF3366.toInt(), TrainLine.OPEN.first().argb)
+        assertEquals("自分で選んだ色が勝つ", 0xFF123456.toInt(), oedo.copy(color = "#123456").argb)
+    }
+
+    @Test
+    fun aTokenIsCheckedBeforeUse() = runTest {
+        reply("""[{"owl:sameAs":"odpt.Railway:JR-East.Yamanote","dc:title":"山手線"}]""")
+        reply("""[{"odpt:railway":"${yamanote.id}"}]""")
+        assertEquals("JR東日本の路線 1、運行情報 1件", odpt.check(TrainDesk.CHALLENGE, "good"))
+        assertEquals("good", server.takeRequest().url.queryParameter("acl:consumerKey"))
+        server.enqueue(MockResponse(code = 403))
+        val error = try {
+            odpt.check(TrainDesk.CHALLENGE, "bad")
+        } catch (e: SourceException) {
+            e.message!!
+        }
+        assertTrue(error, "トークンが正しくない" in error)
+    }
+
+    /** 枠ごとの路線。リストにない路線も、取りに行く先に入る。 */
+    @Test
+    fun aFrameHasItsOwnLines() {
+        val options = mapOf(TrainOptions.LINES to TrainOptions.write(listOf(keihin, TrainLine.OPEN.first())))
+        val base = Samples.data()
+        assertEquals("選ばなければリストの全部", TrainLine.OPEN, base.linesFor(emptyMap()))
+        val painted = TrainLine.OPEN.first().copy(color = "#000001")
+        val data = base.copy(settings = base.settings.copy(trains = listOf(painted)))
+        assertEquals("リストで変えた色は枠にも届く", listOf(keihin, painted), data.linesFor(options))
+        assertEquals("壊れた値ならリストの全部", listOf(painted), data.linesFor(mapOf(TrainOptions.LINES to "?")))
+        val board = Board(scenes = listOf(Scene("day", "昼", 0, listOf(Screen("s", listOf(Item("a", "train", 0, 0, 3, 2, options = options)))))))
+        assertEquals(listOf("大江戸線", "新宿線", "京浜東北線"), LumaConfig(board, Settings()).trainLines.map { it.name })
+    }
+
+    @Test
+    fun lineColorsStayReadableAsText() {
+        for (ground in listOf(Color.White, Color.Black, Color(0xFF1A659C), Color(0xFFF6B548))) for (hex in listOf("#FFD700", "#9ACD32", "#0070B9", "#808080", "#CF3366")) {
+            assertTrue("$hex", contrast(readable(Color(parseColor(hex)!!), ground), ground) >= 3.2f)
+        }
     }
 }

@@ -1,13 +1,20 @@
 package io.github.mimimimineko.luma.model
 
 import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainOptions
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class LumaConfig(
-    val board: Board = Board(),
+    /** 初めて入れたときは、時間帯で分けない。前の版から続けて使う人の保存データには allDay がなく、分けたままになる。 */
+    val board: Board = Board(allDay = "day"),
     val settings: Settings = Settings(),
-)
+) {
+    /** 運行状況を取りに行く路線。リストの路線と、枠だけで選んだ路線。 */
+    val trainLines: List<TrainLine>
+        get() = (settings.trains + board.scenes.flatMap { it.screens }.flatMap { it.items }.flatMap { it.faces }
+            .filter { it.kind == "train" }.flatMap { TrainOptions.lines(it.options).orEmpty() }).distinctBy { it.id }
+}
 
 @Serializable
 data class Settings(
@@ -28,8 +35,8 @@ data class Settings(
     val startOnBoot: Boolean = true,
     val shiftPixels: Boolean = true,
     val artwork: ArtworkPace = ArtworkPace.DAILY,
-    /** 運行状況を出す路線。 */
-    val trains: List<TrainLine> = listOf(TrainLine.KEIHIN_TOHOKU),
+    /** 運行状況を出す路線のリスト。枠ごとに、この中から選んだり、ここにない路線を足したりできる。 */
+    val trains: List<TrainLine> = TrainLine.OPEN,
     val phone: PhoneSettings = PhoneSettings(),
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {

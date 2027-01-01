@@ -31,7 +31,7 @@ internal fun LocalDate.shortWeekday(): String = dayOfWeek.getDisplayName(TextSty
 @Composable
 fun ItemScope.ClockDigits() = Box(Modifier.fillMaxSize(), Alignment.CenterStart) {
     // 画面の幅いっぱいに置いた時計は、中央にそろえる。
-    Big(data.now.clockText(), align = if (item.w >= 10) TextAlign.Center else TextAlign.Start)
+    Big(data.now.clockText(), align = if (item.w >= 10) TextAlign.Center else TextAlign.Start, fit = listOf(WIDEST_TIME))
 }
 
 @Composable
@@ -43,7 +43,7 @@ fun ItemScope.ClockSeconds() {
             delay(1000L - clock.millis() % 1000)
         }
     }
-    Box(Modifier.fillMaxSize(), Alignment.CenterStart) { Big("%s:%02d".format(time.clockText(), time.second)) }
+    Box(Modifier.fillMaxSize(), Alignment.CenterStart) { Big("%s:%02d".format(time.clockText(), time.second), fit = listOf("$WIDEST_TIME:00")) }
 }
 
 @Composable
@@ -63,7 +63,7 @@ fun ItemScope.ClockHands() = Canvas(Modifier.fillMaxSize()) {
 fun ItemScope.DateFull() {
     val date = data.now.toLocalDate()
     Box(Modifier.fillMaxSize(), Alignment.CenterStart) {
-        Big("${date.monthValue}月${date.dayOfMonth}日 ${date.weekday()}", numbers = false, max = cell * 0.62f)
+        Big("${date.monthValue}月${date.dayOfMonth}日 ${date.weekday()}", numbers = false, max = cell * 0.62f, fit = listOf("00月00日 ${date.weekday()}"))
     }
 }
 
@@ -81,7 +81,7 @@ fun ItemScope.WorldClock() {
         return Notice("世界時計", "都市の名前が違います")
     }
     val city = zone.id.substringAfterLast('/').replace('_', ' ')
-    Titled(city) { Big(data.now.withZoneSameInstant(zone).clockText(), Modifier.weight(1f), max = cell * 1.4f) }
+    Titled(city) { Big(data.now.withZoneSameInstant(zone).clockText(), Modifier.weight(1f), max = cell * 1.4f, fit = listOf(WIDEST_TIME)) }
 }
 
 @Composable

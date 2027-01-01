@@ -39,7 +39,7 @@ fun BoardData.nextWords(p: PhoneWords): String {
 fun ItemScope.PhoneNext() {
     val p = data.phone ?: return Notice("スマホの目覚まし", "設定でつなげます")
     Titled(if (p.trouble) "スマホ ${p.short}" else if (p.snoozeUntil != null) "スヌーズ中" else p.next?.label?.ifBlank { null } ?: "次のアラーム") {
-        Big(data.nextWords(p), Modifier.weight(1f), numbers = false, max = cell * 0.9f)
+        Big(data.nextWords(p), Modifier.weight(1f), numbers = false, max = cell * 0.9f, fit = listOf("明日 $WIDEST_TIME"))
         if (roomy) Words(p.detail, small, if (p.trouble) tone.ink else tone.muted, bold = p.trouble)
     }
 }

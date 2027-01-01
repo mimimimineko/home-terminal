@@ -42,6 +42,7 @@ import io.github.mimimimineko.luma.ui.item.PHONE_BADGE_SPACE
 import io.github.mimimimineko.luma.ui.item.PhoneBadge
 import io.github.mimimimineko.luma.ui.item.phoneBadge
 import io.github.mimimimineko.luma.ui.motion.MotionHost
+import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.theme.Themes
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -85,7 +86,8 @@ fun Home(
     critical: List<Alert>,
     onAcknowledge: () -> Unit,
     onEdit: (sceneId: String, screenId: String) -> Unit,
-    onSettings: () -> Unit,
+    /** 開くページ。null なら、いつもの最初のページ。 */
+    onSettings: (SettingsPage?) -> Unit,
 ) {
     when (panel) {
         Panel.BLACK, Panel.OFF -> Box(Modifier.fillMaxSize().background(Color.Black))
@@ -98,7 +100,7 @@ fun Home(
 }
 
 @Composable
-private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: () -> Unit, onAcknowledge: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: (SettingsPage?) -> Unit, onAcknowledge: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val portrait = maxHeight > maxWidth
     val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
     val pages = pagesOf(scene, portrait, data)
@@ -138,7 +140,7 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
         if (shown != null) ScreenView(shown.items, theme, moodOf(shown.screen, shown.screenIndex, data, portrait), data, portrait = portrait, shift = shift, foot = if (data.phoneBadge) PHONE_BADGE_SPACE else 0.dp)
     }
 
-    PhoneBadge(data, onSettings, Modifier.align(Alignment.BottomEnd).offset(shift.first, shift.second).padding(end = 8.dp))
+    PhoneBadge(data, { onSettings(SettingsPage.PHONE) }, Modifier.align(Alignment.BottomEnd).offset(shift.first, shift.second).padding(end = 8.dp))
 
     if (controls) FlowRow(
         Modifier.align(Alignment.BottomCenter).padding(24.dp).background(Color(0xF2FFFFFF), RoundedCornerShape(16.dp)).padding(12.dp),
@@ -147,7 +149,7 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
         if (onAcknowledge != null) Button(onAcknowledge) { Text("アラートを確認した") }
         if (pages.size > 1) OutlinedButton({ index++ }) { Text("次の画面") }
         Button({ onEdit(page.scene.id, page.screen.id) }) { Text("配置を変える") }
-        Button(onSettings) { Text("設定") }
+        Button({ onSettings(null) }) { Text("設定") }
     }
 }
 

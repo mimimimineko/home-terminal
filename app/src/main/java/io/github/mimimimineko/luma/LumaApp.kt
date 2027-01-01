@@ -8,6 +8,7 @@ import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.KeystoreSecretStore
+import io.github.mimimimineko.luma.data.LineFinder
 import io.github.mimimimineko.luma.data.OpenMeteo
 import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
@@ -48,7 +49,8 @@ open class LumaApp : Application() {
     val places by lazy { PlaceFinder(openMeteo) { resources.openRawResource(R.raw.municipalities).bufferedReader().use { it.readLines() } } }
     protected open fun createSecrets(): SecretStore = KeystoreSecretStore(this)
     val secrets by lazy { createSecrets() }
-    val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo) }
+    val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo, trainLines = config.filterNotNull().map { it.trainLines }) }
+    val lines by lazy { LineFinder(data.odpt, secrets) }
     val link by lazy {
         LinkController(this, scope, settings, secrets, change = { f -> updateSettings { it.copy(phone = f(it.phone)) } }, onRing = ::comeForward)
     }

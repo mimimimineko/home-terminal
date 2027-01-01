@@ -14,6 +14,18 @@ object Grid {
     }
 
     /**
+     * 端や角を引いて大きさを変える。[sideX] は -1 なら左の端、1 なら右の端、0 なら横は変えない。[sideY] は上下。
+     * 引いた端だけが動き、反対側の端は動かない。
+     */
+    fun stretch(item: Item, sideX: Int, sideY: Int, dx: Int, dy: Int): Item {
+        val left = if (sideX < 0) (item.x + dx).coerceIn(0, item.right - MIN_W) else item.x
+        val right = if (sideX > 0) (item.right + dx).coerceIn(item.x + MIN_W, COLS) else item.right
+        val top = if (sideY < 0) (item.y + dy).coerceIn(0, item.bottom - MIN_H) else item.y
+        val bottom = if (sideY > 0) (item.bottom + dy).coerceIn(item.y + MIN_H, ROWS) else item.bottom
+        return item.copy(x = left, y = top, w = right - left, h = bottom - top)
+    }
+
+    /**
      * [changed] を望みの位置に固定し、重なった項目をいちばん近い空きへよける。
      * 元の大きさで入らない項目は縮める。それでも入らなければ null。
      */

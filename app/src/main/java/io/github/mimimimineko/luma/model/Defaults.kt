@@ -17,6 +17,7 @@ object Defaults {
         item("weekly", 4, 6, 5, 2, "strip", tone = CLEAR),
         item("sun", 9, 6, 3, 2, "list", tone = CLEAR),
         item("monitor", 9, 0, 3, 2, tone = CLEAR),
+        item("train", 9, 2, 3, 2, tone = CLEAR),
     )
 
     val scenes: List<Scene>
@@ -147,5 +148,5 @@ object Defaults {
     }.hashCode()
 
     /** 前の版の初期画面の [signature]。初期画面を変えるときは、変える前の値をここに足す。 */
-    private val retired = setOf(384062422, 1233968159, -1364028269)
+    private val retired = setOf(384062422, 1233968159, -1364028269, -1718125798)
 }

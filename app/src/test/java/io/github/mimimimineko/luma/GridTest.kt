@@ -137,4 +137,42 @@ class GridTest {
         val renewed = Defaults.renew(Board(scenes = listOf(old))).scenes.first()
         assertTrue(renewed.screens.first().items.any { it.kind == "train" })
     }
+
+    /** 手を加えていない昼の画面にも、電車の運行状況が入る。 */
+    @Test
+    fun anUntouchedDayGetsTheTrains() {
+        val old = Defaults.scenes[1].let { s -> s.copy(screens = s.screens.map { screen -> screen.copy(items = screen.items.filter { it.kind != "train" }) }) }
+        assertTrue("${Defaults.signature(old)}", Defaults.renew(Board(scenes = listOf(old))).scenes.single().screens.first().items.any { it.kind == "train" })
+    }
+
+    @Test
+    fun anyEdgeCanBeStretchedAndTheOtherSideStays() {
+        val a = item("a", 4, 3, 4, 2)
+        assertEquals("左上へ広げる", item("a", 2, 1, 6, 4), Grid.stretch(a, -1, -1, -2, -2))
+        assertEquals("右下へ広げる", item("a", 4, 3, 6, 4), Grid.stretch(a, 1, 1, 2, 2))
+        assertEquals("左の辺だけ", item("a", 1, 3, 7, 2), Grid.stretch(a, -1, 0, -3, 5))
+        assertEquals("画面の外へは出ない", item("a", 0, 0, 8, 5), Grid.stretch(a, -1, -1, -9, -9))
+        assertEquals("引きすぎても裏返らず、右下の端は動かない", item("a", 6, 4, 2, 1), Grid.stretch(a, -1, -1, 9, 9))
+    }
+
+    @Test
+    fun oneLayoutCanBeUsedAllDay() {
+        val board = Board(allDay = "morning")
+        for (hour in 0..23) assertEquals("morning", board.sceneAt(hour * 60).id)
+        assertEquals(listOf("morning"), board.scenesInUse.map { it.id })
+        assertEquals("ほかの配置は残る", 3, board.scenes.size)
+        assertTrue("なくなった時間帯を指していたら、分けて使う", Board(allDay = "gone").split)
+    }
+
+    @Test
+    fun aSceneCanBeCopiedOverOthers() {
+        val before = Board()
+        val after = before.copyScene("morning", setOf("day", "night"))
+        fun look(b: Board, id: String) = b.scenes.first { it.id == id }.screens.map { s -> s.items.map { it.copy(id = "") } to s.ground }
+        assertEquals(look(before, "morning"), look(after, "day"))
+        assertEquals(look(before, "morning"), look(after, "night"))
+        assertEquals("元は変わらない", before.scenes.first(), after.scenes.first())
+        assertEquals("始まる時刻は変わらない", before.scenes.map { it.startMinute }, after.scenes.map { it.startMinute })
+        assertEquals("選んでいない時間帯は変わらない", before.scenes[1], before.copyScene("morning", setOf("night")).scenes[1])
+    }
 }

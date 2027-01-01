@@ -14,6 +14,7 @@ import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Source
 import io.github.mimimimineko.luma.ui.item.BoardData
+import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.settings.SettingsScreen
 import io.github.mimimimineko.luma.ui.theme.AppChrome
 import java.time.Instant
@@ -45,7 +46,7 @@ class CertificateQuestionTest {
             rejected = mapOf(Source.ZABBIX to certificate),
         )
         compose.setContent {
-            AppChrome { SettingsScreen(app, LumaConfig(settings = settings), BoardData(ZonedDateTime.now(), settings, monitor = monitor), {}) {} }
+            AppChrome { SettingsScreen(app, LumaConfig(settings = settings), BoardData(ZonedDateTime.now(), settings, monitor = monitor), {}, {}, {}, SettingsPage.MONITOR, {}) }
         }
         compose.onNodeWithText("この証明書を信頼する").performScrollTo()
         compose.onRoot().captureRoboImage("build/screens/certificate.png")

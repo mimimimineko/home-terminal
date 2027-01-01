@@ -1,6 +1,7 @@
 package io.github.mimimimineko.luma
 
 import io.github.mimimimineko.luma.data.ConfigSerializer
+import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.LumaConfig
@@ -130,5 +131,27 @@ class EditorTest {
             last = next
         }
         assertEquals("flip", Motions.pick("flip", null).id)
+    }
+
+    @Test
+    fun whenTheDayIsNotSplitOnlyTheUsedLayoutIsOpen() {
+        state.change(state.board.copy(allDay = "night"))
+        assertEquals("night", state.scene.id)
+        state.undo()
+        assertTrue(state.board.split)
+        assertEquals("day", EditorState(Board(allDay = "day"), "morning", "") {}.scene.id)
+    }
+
+    /** 0.5.0 までの保存データ。時間帯で分けたまま、配置も路線も変わらない。 */
+    @Test
+    fun olderSettingsKeepTheirLayoutsAndLines() = runTest {
+        val old = """{"board":{"theme":"white","scenes":[{"id":"day","label":"昼","startMinute":540,"screens":[{"id":"s","items":[{"id":"a","kind":"train","x":1,"y":1,"w":5,"h":2}]}]}]},
+            "settings":{"trains":[{"id":"odpt.Railway:Toei.Mita","name":"三田線","operator":"Toei"}]}}"""
+        val config = ConfigSerializer.readFrom(old.byteInputStream())
+        assertTrue(config.board.split)
+        assertEquals(Item("a", "train", 1, 1, 5, 2), config.board.scenes.single().screens.single().items.single())
+        assertEquals(listOf("三田線"), config.trainLines.map { it.name })
+        assertEquals("I", config.settings.trains.single().sign)
+        assertFalse("初めて入れたときは分けない", LumaConfig().board.split)
     }
 }

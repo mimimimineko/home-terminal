@@ -20,7 +20,7 @@ data class Rehearsal(val from: Screen, val to: Screen, val number: Int)
 class EditorState(board: Board, sceneId: String, screenId: String, private val onChange: (Board) -> Unit) {
     var board by mutableStateOf(board)
         private set
-    var sceneId by mutableStateOf(board.scenes.firstOrNull { it.id == sceneId }?.id ?: board.scenes.first().id)
+    var sceneId by mutableStateOf(board.scenesInUse.let { all -> all.firstOrNull { it.id == sceneId } ?: all.first() }.id)
         private set
     var screenId by mutableStateOf(screenId)
         private set
@@ -73,6 +73,8 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
 
     private fun show(next: Board) {
         board = next
+        // 時間帯で分けないときは、使っていない時間帯を開いたままにしない。
+        if (scene !in next.scenesInUse) openScene(next.scenesInUse.first().id)
         if (selectedFace !in (selected?.faces?.indices ?: 0..0)) selectedFace = 0
         message = ""
         onChange(next)
@@ -180,7 +182,7 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
     fun rehearse() {
         val screens = scene.screens
         val before = if (screens.size > 1) screens[(screens.indexOf(screen) - 1).mod(screens.size)] else {
-            val scenes = board.scenes.sortedBy { it.startMinute }
+            val scenes = board.scenesInUse.sortedBy { it.startMinute }
             scenes[(scenes.indexOf(scene) - 1).mod(scenes.size)].screens.last()
         }
         rehearsal = Rehearsal(before, screen, (rehearsal?.number ?: 0) + 1)

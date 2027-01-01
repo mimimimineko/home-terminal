@@ -40,7 +40,7 @@ fun PhoneSection(app: LumaApp, phone: PhoneSettings, data: BoardData) {
     // 番号は、設定を開いているあいだだけ有効にする。
     DisposableEffect(Unit) { onDispose { app.link.link.closePairing() } }
 
-    Title("スマホの目覚まし")
+    Card {
     val words = data.phone
     if (words == null) Note("スマホのWakeClockとつなぐと、目覚ましが鳴ったときにLumaも鳴り、朝の画面が出ます。つながっていなくても、スマホは必ず鳴ります。")
     else {
@@ -68,8 +68,10 @@ fun PhoneSection(app: LumaApp, phone: PhoneSettings, data: BoardData) {
         }
         else -> Button(app.link.link::openPairing) { Text("スマホとつなぐ") }
     }
+    }
     if (!phone.paired) return
 
+    Card("鳴るとき") {
     Toggle("Lumaからも音を鳴らす", phone.sound) { v -> change { it.copy(sound = v) } }
     if (phone.sound) {
         var volume by remember(phone.volume) { mutableStateOf(phone.volume.toFloat()) }
@@ -81,6 +83,7 @@ fun PhoneSection(app: LumaApp, phone: PhoneSettings, data: BoardData) {
     Toggle("止めたあとに「おはようございます」と今日の天気を出す", phone.greeting) { v -> change { it.copy(greeting = v) } }
     Choice("つながりを画面の端に出す", PhoneSign.entries.map { it to it.label }, phone.sign) { v -> change { it.copy(sign = v) } }
     ComeForward()
+    }
 }
 
 /** ほかのアプリを使っているときにも朝の画面を出すための許可。 */

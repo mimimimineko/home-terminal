@@ -18,6 +18,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -335,7 +337,7 @@ class ScreenshotTest {
 
     private fun trains(data: BoardData, vararg lines: Pair<String, TrainStatus>) = data.copy(
         settings = data.settings.copy(trains = lines.map { TrainLine(it.first, it.first, "JR-East") }),
-        trains = TrainState(lines.associate { it.first to Feed(it.second, data.now.toInstant()) }),
+        trains = TrainState(lines.associate { it.first to Feed(it.second.copy(at = data.now.minusMinutes(1).toInstant()), data.now.toInstant()) }),
     )
 
     private val fine = TrainStatus(true, "平常運転", "", null)
@@ -368,6 +370,41 @@ class ScreenshotTest {
         )
         shoot("items-new", one) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, one), one) }
     }
+
+    @Test
+    fun trainBoardShowsItsTime() {
+        val data = trains(Samples.data(), "大江戸線" to fine, "新宿線" to late)
+        val items = listOf(Item("a", "train", 0, 0, 3, 2), Item("b", "train", 3, 0, 6, 1), Item("c", "train", 0, 2, 5, 3))
+        shoot("items-train", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, data), data) }
+        compose.onAllNodesWithText("14:31時点", substring = true).assertCountEquals(3)
+    }
+
+    /** 路線の見せ方のいろいろ。 */
+    private fun lineStyles(name: String, theme: LumaTheme, tone: Int) {
+        val lines = listOf(
+            TrainLine("odpt.Railway:JR-East.KeihinTohokuNegishi", "京浜東北線", "JR-East") to late, TrainLine("odpt.Railway:JR-East.Yamanote", "山手線", "JR-East") to fine,
+            TrainLine("odpt.Railway:JR-East.ChuoSobuLocal", "中央・総武線各駅停車", "JR-East") to fine, TrainLine("odpt.Railway:Toei.Oedo", "大江戸線", "Toei") to fine,
+            TrainLine("odpt.Railway:Toei.Arakawa", "東京さくらトラム", "Toei") to fine, TrainLine("odpt.Railway:TokyoMetro.Hibiya", "日比谷線", "TokyoMetro") to fine,
+        )
+        val base = Samples.data(sky = Sky.SUNNY)
+        val data = base.copy(
+            settings = base.settings.copy(trains = lines.map { it.first }),
+            trains = TrainState(lines.associate { (l, s) -> l.id to Feed(s.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }),
+        )
+        fun item(x: Int, y: Int, w: Int, h: Int, view: String, mark: String, paint: String) = Item("$x-$y", "train", x, y, w, h, view, tone, options = mapOf("mark" to mark, "paint" to paint))
+        val items = listOf(
+            item(0, 0, 5, 4, "board", "both", "none"), item(5, 0, 4, 4, "pages", "bar", "text"), item(9, 0, 3, 4, "board", "badge", "fill"),
+            item(0, 4, 4, 2, "one", "bar", "none"), item(4, 4, 5, 3, "one", "both", "fill"), item(9, 4, 3, 2, "one", "badge", "text"),
+            item(0, 6, 4, 1, "one", "bar", "none"), item(9, 6, 2, 1, "one", "bar", "none"), item(0, 7, 6, 1, "pages", "both", "fill"), item(6, 7, 2, 1, "board", "none", "none"), item(8, 7, 3, 1, "one", "both", "none"),
+        )
+        shoot(name, data) { ScreenView(items, theme, moodOf(Screen("x", items), 0, data), data) }
+        // どの大きさでも、情報が作られた時刻が出る。
+        compose.onAllNodesWithText("14:31時点", substring = true).assertCountEquals(items.size)
+    }
+
+    @Test fun lineStylesStandard() = lineStyles("lines-standard", StandardTheme, 0)
+    @Test fun lineStylesNature() = lineStyles("lines-nature", NatureTheme, 5)
+    @Test fun lineStylesBlack() = lineStyles("lines-black", Themes.of("black"), 0)
 
     /** スマホから届く景色を、ぜんぶ描けるか。 */
     @Test

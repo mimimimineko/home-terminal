@@ -36,6 +36,8 @@ data class Look(
     val words: FontFamily,
     /** マスの高さに対する角の丸み。 */
     val corner: Float,
+    /** 2色だけで見せるテーマなら true。選ばれない限り、路線カラーなどの色を足さない。 */
+    val mono: Boolean = false,
 )
 
 /** 見た目と絵柄を決める材料。絵柄は日付・季節・時間帯・天気で変わる。 */
@@ -131,7 +133,7 @@ class PlainTheme(override val id: String, override val label: String, private va
     override fun look(mood: Mood): Look {
         val (numbers, words) = faces[mood.artwork % faces.size]
         val tone = Tone(Color.Transparent, ink, muted = ink)
-        return Look(paper, List(6) { tone }, numbers, words, corner = 0f)
+        return Look(paper, List(6) { tone }, numbers, words, corner = 0f, mono = true)
     }
 
     private companion object {
