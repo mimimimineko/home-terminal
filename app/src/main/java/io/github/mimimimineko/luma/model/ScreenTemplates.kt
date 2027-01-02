@@ -38,6 +38,9 @@ internal object ScreenTemplates {
     private val honolulu = mapOf("zone" to "Pacific/Honolulu")
     private val hello = mapOf("topic" to "hello")
     private val season = mapOf("topic" to "season")
+    private val welcome = mapOf("text" to "ようこそ\nゆっくりしていってね")
+    private val album = mapOf("text" to "https://example.com", "title" to "うちのアルバム")
+    private val shown = mapOf("password" to "yes")
     private val note = mapOf("text" to "ここに伝言を\n書けます")
     private val daily = mapOf("step" to "1")
 
@@ -55,7 +58,7 @@ internal object ScreenTemplates {
     /** 登録した監視の値を、上から順に1つずつ入れるグラフ。 */
     private fun value(place: Int, x: Int, y: Int, w: Int, h: Int, view: String) = item("metric", x, y, w, h, view, options = mapOf(PLACE to "$place", "metric" to "sample-$place"))
 
-    val all: List<Template> = weather() + byLines() + trains() + outing() + rooms() + living() + calendar() + clocks() + relaxing() + simple() + seasons() + monitoring() + turning() + sets()
+    val all: List<Template> = weather() + byLines() + trains() + outing() + rooms() + living() + calendar() + clocks() + relaxing() + simple() + photos() + guests() + seasons() + monitoring() + turning() + sets()
 
     private fun weather() = listOf(
         one(
@@ -514,6 +517,63 @@ internal object ScreenTemplates {
         one(
             "横に3段", "時計、時間ごと、週間を段に分けて", "すっきり",
             item("clock", 0, 0, 6, 3, tone = CLEAR), item("weather", 6, 0, 6, 3, "now"), item("hourly", 0, 3, 12, 2, "table", tone = BLUE), item("weekly", 0, 5, 12, 3, "strip"),
+        ),
+    )
+
+    private fun photos() = listOf(
+        one("写真だけ", "画面いっぱいのフォトフレーム", "写真と動画", item("photo", 0, 0, 12, 8, "fill")),
+        one(
+            "写真と時計", "大きな写真の横に、時刻と日付と天気", "写真と動画",
+            item("photo", 0, 0, 8, 8, "fill"), item("clock", 8, 0, 4, 3, tone = CLEAR), item("date", 8, 3, 4, 2, tone = CLEAR), item("weather", 8, 5, 4, 3, tone = BLUE),
+        ),
+        one(
+            "写真と今日の情報", "写真の下に、天気と運行状況と傘", "写真と動画",
+            item("photo", 0, 0, 8, 5, "fill"), item("clock", 8, 0, 4, 2, tone = CLEAR), item("weather", 8, 2, 4, 3, "detail", BLUE), item("hourly", 0, 5, 8, 3, "table"), item("rain", 8, 5, 4, 3, "umbrella", ORANGE),
+        ),
+        one(
+            "写真と電車", "出かける前に、写真の横で次の電車", "写真と動画",
+            item("photo", 0, 0, 6, 5, "fill"), item("station", 6, 0, 6, 5, "platform"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("train", 5, 5, 7, 3),
+        ),
+        one(
+            "白いふちの写真", "写真を飾るように。暦とことばを添えて", "写真と動画",
+            item("photo", 0, 0, 7, 8, "paper", CLEAR), item("clock", 7, 0, 5, 3, tone = CLEAR), item("date", 7, 3, 5, 2, tone = CLEAR), item("text", 7, 5, 5, 3, "short", options = season),
+            ground = 1,
+        ),
+        one(
+            "写真を2つ", "別々の写真や動画を並べて", "写真と動画",
+            item("photo", 0, 0, 6, 5, "fill"), item("photo", 6, 0, 6, 5, "fill"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("date", 5, 5, 3, 3, tone = CLEAR), item("weather", 8, 5, 4, 3),
+        ),
+        one(
+            "家族の写真と予定", "写真、カレンダー、今日のメモ", "写真と動画",
+            item("photo", 0, 0, 7, 5, "fill"), item("date", 7, 0, 5, 5, "calendar"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("text", 5, 5, 7, 3, "text", ORANGE, note),
+        ),
+    )
+
+    private fun guests() = listOf(
+        one(
+            "来客用Wi-Fi", "読み取るだけでつながるQRコードを大きく。名前は設定で一度決めるだけ", "来客",
+            item("wifi", 0, 0, 7, 8, "named", options = shown), item("clock", 7, 0, 5, 3, tone = CLEAR), item("date", 7, 3, 5, 2, tone = CLEAR), item("weather", 7, 5, 5, 3),
+        ),
+        one(
+            "ようこそ", "あいさつと、来客用Wi-Fi", "来客",
+            item("text", 0, 0, 12, 3, "text", CLEAR, welcome), item("wifi", 0, 3, 6, 5, "named", options = shown), item("clock", 6, 3, 6, 3, tone = CLEAR), item("weather", 6, 6, 6, 2),
+            ground = 1,
+        ),
+        one(
+            "Wi-Fiと帰りの電車", "お客さんの帰りに。つなぐ、次の電車、雨", "来客",
+            item("wifi", 0, 0, 5, 5, "named"), item("station", 5, 0, 7, 5, "platform"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("rain", 5, 5, 4, 3, "umbrella", BLUE), item("weather", 9, 5, 3, 3, "range"),
+        ),
+        one(
+            "QRコードを2つ", "Wi-Fiと、アルバムや連絡先など好きなもの", "来客",
+            item("wifi", 0, 0, 6, 5, "named"), item("qr", 6, 0, 6, 5, "named", options = album), item("clock", 0, 5, 6, 3, tone = CLEAR), item("text", 6, 5, 6, 3, "text", CLEAR, welcome),
+        ),
+        one(
+            "QRコードと伝言", "スマホで開いてほしいページと、書いた文字", "来客",
+            item("qr", 0, 0, 5, 8, "named", options = album), item("text", 5, 0, 7, 5, "text", ORANGE, note), item("clock", 5, 5, 7, 3, tone = CLEAR),
+        ),
+        one(
+            "くらしにWi-Fiを添えて", "いつもの情報の隅に、来客用のQRコード", "来客",
+            item("clock", 0, 0, 7, 4, tone = CLEAR), item("weather", 7, 0, 5, 4, "detail", BLUE), item("hourly", 0, 4, 8, 2, "table"), item("train", 0, 6, 8, 2), item("wifi", 8, 4, 4, 4, "code"),
         ),
     )
 

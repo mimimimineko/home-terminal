@@ -31,6 +31,7 @@ import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.edit.EditorStart
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.LocalClock
 import io.github.mimimimineko.luma.ui.moodOf
@@ -175,7 +176,7 @@ class PhotoFrameTest {
 
     private fun editing(name: String, item: Item, data: BoardData = Samples.data(sky = Sky.SUNNY)) {
         val items = listOf(item, Item("clock", "clock", 8, 0, 4, 3), Item("weather", "weather", 8, 3, 4, 5, "detail"))
-        show(data) { EditorScreen(Board("nature", listOf(Scene("day", "昼", 0, listOf(Screen("one", items)))), "day"), data, "day", "one", {}, {}) }
+        show(data) { EditorScreen(Board("nature", listOf(Scene("day", "昼", 0, listOf(Screen("one", items)))), "day"), data, EditorStart("day", "one"), {}, {}) }
         compose.onAllNodesWithContentDescription("写真と動画", substring = true)[0].performClick()
         settle()
         shoot(name)

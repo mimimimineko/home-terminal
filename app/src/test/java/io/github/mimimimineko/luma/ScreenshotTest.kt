@@ -74,6 +74,7 @@ import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.edit.EditorStart
 import io.github.mimimimineko.luma.ui.edit.ScreenMini
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
@@ -126,7 +127,7 @@ class ScreenshotTest {
     private fun home(name: String, data: BoardData, theme: String = "standard", panel: Panel = Panel.ON, day: String? = null, takeover: Boolean = false) {
         val board = Board(theme).let { b -> if (day == null) b else b.updateScene("day") { s -> s.copy(screens = s.screens.filter { it.id == day }) } }
         shoot(name, data) {
-            Home(board, data, panel, if (takeover) AlertPlan.of(data.monitor.alerts, data.settings) else AlertPlan(), data.monitor.alerts, {}, { _, _ -> }, {})
+            Home(board, data, panel, if (takeover) AlertPlan.of(data.monitor.alerts, data.settings) else AlertPlan(), data.monitor.alerts, {}, {}, {})
         }
     }
 
@@ -180,11 +181,11 @@ class ScreenshotTest {
     fun alertTickerPhone() = sign("alert-ticker-phone", AlertShape.TICKER)
 
     @Test
-    fun editor() = Samples.data(sky = Sky.SUNNY).let { shoot("editor", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) } }
+    fun editor() = Samples.data(sky = Sky.SUNNY).let { shoot("editor", it) { EditorScreen(Board("nature"), it, EditorStart("day", "day-2"), {}, {}) } }
 
     @Test
     fun editorItem() = Samples.data(sky = Sky.SUNNY).let {
-        shoot("editor-item", it) { EditorScreen(Board("nature"), it, "day", "day-2", {}, {}) }
+        shoot("editor-item", it) { EditorScreen(Board("nature"), it, EditorStart("day", "day-2"), {}, {}) }
         compose.onNodeWithContentDescription("雨の予報").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onRoot().captureRoboImage("build/screens/editor-item.png")
@@ -280,7 +281,7 @@ class ScreenshotTest {
     @Test
     fun editorFrame() = Samples.data(sky = Sky.SUNNY).let {
         val board = Board("nature").updateScreen("day", "day-2") { s -> s.copy(items = turningItems) }
-        shoot("editor-frame", it) { EditorScreen(board, it, "day", "day-2", {}, {}) }
+        shoot("editor-frame", it) { EditorScreen(board, it, EditorStart("day", "day-2"), {}, {}) }
         compose.onNodeWithContentDescription("いまの天気、ほか3つ").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("2 週間天気").performClick()
@@ -667,7 +668,7 @@ class ScreenshotTest {
     private fun group(name: String) = tap("$name ${Templates.all.count { it.group == name }}")
 
     private fun edit(name: String, screen: String = "day-2", data: BoardData = Samples.data(sky = Sky.SUNNY), steps: () -> Unit) {
-        shoot(name, data) { EditorScreen(Board("nature"), data, "day", screen, {}, {}) }
+        shoot(name, data) { EditorScreen(Board("nature"), data, EditorStart("day", screen), {}, {}) }
         steps()
         // ひな形の絵は裏で読み込むので、届くのを待つ。
         repeat(5) {
@@ -679,12 +680,25 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
-    @Test fun editorAdd() = edit("editor-add") { tap("電車") }
+    @Test fun editorAdd() = edit("editor-add") { tap("足す"); tap("電車") }
+
+    /** 空いているところを押すと、そこに入る項目の一覧が開く。 */
+    @Test
+    fun editorSpot() = edit("editor-spot", "day-1") {
+        compose.onRoot().performTouchInput { click(Offset(width * 0.5f, height * 0.45f)) }
+        repeat(20) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("＋ ここに足す").assertExists()
+    }
     @Test fun editorGallery() = edit("editor-gallery") { tap("ひな形") }
     @Test fun editorGalleryTrains() = edit("editor-gallery-trains") { tap("ひな形"); group("電車 1〜4路線用") }
     @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); group("画面の組"); tap("朝の支度の3枚") }
     @Test fun editorScreenTab() = edit("editor-screen") { tap("この画面") }
-    @Test fun editorWhole() = edit("editor-whole") { tap("全体") }
+    @Test fun editorTheme() = edit("editor-theme") { tap("テーマ") }
+    @Test fun editorTime() = edit("editor-time") { tap("時間帯") }
+    @Test fun editorLooks() = edit("editor-looks") { press("雨の予報"); tap("見た目") }
     @Test fun editorAddScreen() = edit("editor-add-screen") { tap("＋ 画面を足す") }
     @Test fun editorEmpty() = edit("editor-empty") { empty() }
 
@@ -722,7 +736,7 @@ class ScreenshotTest {
         val bad = if (level == TrainLevel.STOP) TrainStatus(false, "運転見合わせ", "強風の影響で、光が丘と都庁前の間で運転を見合わせています。", null) else late
         val data = base.copy(trains = TrainState(TrainLine.OPEN.zip(listOf(bad, fine)).associate { (line, status) -> line.id to Feed(status.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }))
         val plan = AlertPlan.of(emptyList(), data.trainAlerts(data.settings.trains), data.settings, emptySet())
-        shoot(name, data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, { _, _ -> }, {}) }
+        shoot(name, data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, {}, {}) }
         repeat(if (level == TrainLevel.DELAY) 160 else 1) {
             compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
@@ -745,7 +759,7 @@ class ScreenshotTest {
             settings = base.settings.copy(trains = lines, trainAlerts = TrainAlerts(stop = sign, delay = sign)),
             trains = TrainState(lines.associate { it.id to Feed(late.copy(at = base.now.minusMinutes(1).toInstant()), base.now.toInstant()) }),
         )
-        shoot(name, data) { Home(Board(theme), data, Panel.ON, AlertPlan.of(emptyList(), data.trainAlerts(lines), data.settings, emptySet()), emptyList(), {}, { _, _ -> }, {}) }
+        shoot(name, data) { Home(Board(theme), data, Panel.ON, AlertPlan.of(emptyList(), data.trainAlerts(lines), data.settings, emptySet()), emptyList(), {}, {}, {}) }
         repeat(if (shape == AlertShape.TICKER) 400 else 1) {
             compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
@@ -775,7 +789,7 @@ class ScreenshotTest {
         )
         val screens = listOf(Screen("a", items), Screen("b", items.take(1)))
         val board = Board("standard").let { b -> b.copy(scenes = b.scenes.map { it.copy(screens = screens) }) }
-        shoot("turn-before", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, { _, _ -> }, {}) }
+        shoot("turn-before", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, {}, {}) }
         fun settle() = repeat(3) {
             compose.mainClock.advanceTimeBy(700)
             compose.waitForIdle()
@@ -809,7 +823,7 @@ class ScreenshotTest {
         val data = Samples.data(alerts = true)
         var called = 0
         val plan = AlertPlan.of(data.monitor.alerts, data.settings, data.monitor.alerts.map { it.mark }.toSet())
-        shoot("recall", data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, { _, _ -> }, {}, onRecall = { called++ }) }
+        shoot("recall", data) { Home(Board("nature"), data, Panel.ON, plan, emptyList(), {}, {}, {}, onRecall = { called++ }) }
         compose.onRoot().performTouchInput { click(Offset(300f, 100f)) }
         repeat(3) {
             compose.mainClock.advanceTimeBy(300)
@@ -834,6 +848,6 @@ class ScreenshotTest {
         val board = Board("nature").updateScene("day") { s ->
             s.copy(screens = s.screens.take(1).map { it.copy(items = it.items.filter { i -> i.kind != "train" && i.kind != "monitor" } + Item("t", "train", 7, 0, 5, 4, options = mapOf("mark" to "badge"))) })
         }
-        shoot("trains", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, { _, _ -> }, {}) }
+        shoot("trains", data) { Home(board, data, Panel.ON, AlertPlan(), emptyList(), {}, {}, {}) }
     }
 }

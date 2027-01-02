@@ -29,6 +29,12 @@ data class Carry(val item: Item, val label: String, val at: Offset)
 /** 一覧から項目を選ぶ目的。 */
 internal enum class Picking(val title: String) { MORE("順に見せる項目を足す"), OTHER("ほかの項目に替える") }
 
+/** 配置画面で開ける道具。何も開いていなければ、画面だけを大きく見せる。 */
+enum class EditorTool(val label: String) { ADD("足す"), TEMPLATE("ひな形"), SCREEN("この画面"), THEME("テーマ"), TIME("時間帯") }
+
+/** 配置画面の開き方。どの画面の、どの枠や道具から始めるか。 */
+data class EditorStart(val sceneId: String = "", val screenId: String = "", val itemId: String? = null, val tool: EditorTool? = null) : java.io.Serializable
+
 /** 配置画面の操作。変えるたびに保存し、元に戻せるように前の状態を覚えておく。 */
 class EditorState(board: Board, sceneId: String, screenId: String, private val lines: List<TrainLine> = emptyList(), private val metrics: List<String> = emptyList(), private val onChange: (Board) -> Unit) {
     var board by mutableStateOf(board)
@@ -46,7 +52,23 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val l
                 picking = null
             }
             selection = value
+            if (value != null) spot = null
         }
+
+    /** 空いているところを押して選んだマス。次に足す項目は、ここに入る。 */
+    var spot by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** 選んだマスのまわりの、項目が入る場所の目安。 */
+    val room: Item? get() = spot?.let { (x, y) -> Grid.around(screen.items, Item("spot", "", 0, 0, 3, 2), x, y) }
+
+    fun pickSpot(x: Int, y: Int) {
+        spot = (x to y).takeIf { it != spot }
+    }
+
+    fun leaveSpot() {
+        spot = null
+    }
 
     /** 枠に入れる項目を、一覧から選んでいるあいだの目的。 */
     internal var picking by mutableStateOf<Picking?>(null)
@@ -94,11 +116,13 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val l
         sceneId = id
         screenId = scene.screens.first().id
         selectedId = null
+        spot = null
     }
 
     fun openScreen(id: String) {
         screenId = id
         selectedId = null
+        spot = null
         message = ""
     }
 
@@ -186,7 +210,7 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val l
     fun add(frame: FrameTemplate) = place(fresh(frame))
 
     private fun place(item: Item) {
-        val items = Grid.add(screen.items, item)
+        val items = spot?.let { (x, y) -> Grid.around(screen.items, item, x, y) }?.let { screen.items + it } ?: Grid.add(screen.items, item)
         arrange(items)
         if (items != null) selectedId = item.id
     }
