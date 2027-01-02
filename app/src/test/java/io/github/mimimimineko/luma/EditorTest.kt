@@ -1,6 +1,10 @@
 package io.github.mimimimineko.luma
 
 import io.github.mimimimineko.luma.data.ConfigSerializer
+import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.data.StationPick
+import io.github.mimimimineko.luma.data.TrainLine
+import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Item
@@ -132,6 +136,32 @@ class EditorTest {
         val ids = state.scene.screens.flatMap { s -> listOf(s.id) + s.items.map { it.id } }
         assertEquals("同じ番号が重ならない", ids.size, ids.toSet().size)
         assertEquals("ほかの時間帯はそのまま", Board().scenes.filter { it.id != "day" }, state.board.scenes.filter { it.id != "day" })
+    }
+
+    /** 路線の数に合わせたひな形には、いま使っている駅とリストの路線が入り、足りない分は見本の駅と路線になる。 */
+    @Test
+    fun templatesForSeveralLinesTakeTheLinesInUse() {
+        val own = StationPick("odpt.Station:Keikyu.Main.X", "京急の駅", TrainLine("odpt.Railway:Keikyu.Main", "京急線", "Keikyu"))
+        val lines = listOf(TrainLine.MITA, own.line)
+        val used = Board().updateScreen("day", "day-1") { it.copy(items = listOf(Item("s", "station", 0, 0, 6, 3, options = mapOf(StationOptions.STATION to StationOptions.write(own))))) }
+        val state = EditorState(used, "day", "day-3", lines, listOf("cpu", "disk")) {}
+        fun names(name: String): List<String> {
+            state.useTemplate(Templates.all.first { it.name == name }.screens.single())
+            return state.screen.items.sortedWith(compareBy({ it.y }, { it.x })).mapNotNull { i ->
+                when {
+                    "place" in i.options -> "印が残っている"
+                    i.kind == "station" -> StationOptions.station(i.options).name
+                    i.kind == "train" -> TrainOptions.lines(i.options)?.single()?.name
+                    i.kind == "metric" -> i.options.getValue("metric")
+                    else -> null
+                }
+            }
+        }
+        assertEquals(listOf("三田線", "京急線", "大江戸線", "新宿線"), names("4路線用の運行状況"))
+        assertEquals(listOf("京急の駅"), names("1路線用の発車標"))
+        assertEquals(listOf("京急の駅", "大森", "新橋", "三田"), names("4路線用の発車標"))
+        assertEquals(listOf("京急の駅", "大森"), names("2路線用の発車標"))
+        assertEquals(listOf("cpu", "disk", "", ""), names("値を4つ並べて"))
     }
 
     @Test
