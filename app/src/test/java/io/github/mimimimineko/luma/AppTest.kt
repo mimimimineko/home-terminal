@@ -252,7 +252,8 @@ class AppTest {
         compose.onNodeWithText("世界時計").performTouchInput {
             down(center)
             advanceEventTime(800)
-            repeat(10) { moveBy(Offset(-40f, 10f)) }
+            // 分類の札が増えると一覧は下へずれる。画面の外へ出ないよう、左上へ運ぶ。
+            repeat(10) { moveBy(Offset(-40f, -10f)) }
         }
         compose.onRoot().captureRoboImage("build/screens/editor-carry.png")
         compose.onAllNodesWithText("世界時計")[0].performTouchInput { up() }
