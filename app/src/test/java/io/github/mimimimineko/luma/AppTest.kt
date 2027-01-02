@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -251,7 +252,8 @@ class AppTest {
         compose.onNodeWithText("世界時計").performTouchInput {
             down(center)
             advanceEventTime(800)
-            repeat(10) { moveBy(Offset(-40f, 10f)) }
+            // 分類の札が増えると一覧は下へずれる。画面の外へ出ないよう、左上へ運ぶ。
+            repeat(10) { moveBy(Offset(-40f, -10f)) }
         }
         compose.onRoot().captureRoboImage("build/screens/editor-carry.png")
         compose.onAllNodesWithText("世界時計")[0].performTouchInput { up() }
@@ -409,5 +411,33 @@ class AppTest {
         compose.onNodeWithContentDescription("お出かけ前の確認").assertIsDisplayed()
         compose.onNodeWithText("元に戻す").performClick()
         compose.waitUntil(5_000) { app.config.value!!.board == before }
+    }
+
+    /** 配置画面で枠を足し、そこから設定へ行ってWi-Fiを入れると、枠にQRコードが出る。 */
+    @Test
+    fun guestWifiIsSetFromTheFrame() {
+        compose.waitUntil(5_000) { app.config.value != null }
+        app.updateBoard { b -> b.updateScene("day") { s -> s.copy(screens = s.screens.take(1).map { it.copy(items = emptyList()) }) } }
+        fun items() = app.config.value!!.board.scenes.first { it.id == "day" }.screens.first().items
+        compose.waitUntil(5_000) { items().isEmpty() }
+        openControls()
+        compose.onNodeWithText("配置を変える").performClick()
+        compose.onNodeWithText("来客用Wi-Fi").performScrollTo().performClick()
+        compose.waitUntil(5_000) { items().singleOrNull()?.kind == "wifi" }
+        compose.onNodeWithText("設定でWi-Fiを入れる").performScrollTo().performClick()
+        compose.onNodeWithText("Wi-Fiの名前（SSID）").performTextInput("Guest")
+        compose.onNodeWithText("パスワード").performTextInput("short")
+        compose.onNodeWithText("WPAのパスワードは8文字以上です。").assertExists()
+        compose.onNodeWithText("保存する").assertIsNotEnabled()
+        compose.onNodeWithText("パスワード").performTextInput("-no-more")
+        compose.onNodeWithText("保存する").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.guest.name == "Guest" }
+        assertEquals("short-no-more", app.guestPassword.value)
+        assertTrue("パスワードは設定のファイルに入れない", "no-more" !in LumaJson.encodeToString(app.config.value!!))
+        compose.onNodeWithContentDescription("来客用Wi-FiのQRコード").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/settings-guest.png")
+        compose.onNodeWithText("配置に戻る").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screens/editor-guest.png")
     }
 }

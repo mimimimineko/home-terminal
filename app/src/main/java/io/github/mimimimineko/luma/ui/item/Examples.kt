@@ -16,6 +16,7 @@ import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.Weather
 import io.github.mimimimineko.luma.link.NextAlarm
 import io.github.mimimimineko.luma.link.PhoneWords
+import io.github.mimimimineko.luma.model.GuestWifi
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
@@ -119,6 +120,11 @@ object Examples {
     val countdown = listOf(7L to "1週間前", 1L to "前日", 0L to "その日").map { (ahead, name) ->
         Example(name) { item -> CountdownPlan.read(item.options)?.target(now.toLocalDate())?.let { at(now.with(it.minusDays(ahead))) } ?: this }
     } + Example("過ぎたあと") { item -> CountdownPlan.read(item.options)?.target(now.toLocalDate())?.let { at(now.with(it.plusDays(3))) } ?: this }
+
+    val wifi = listOf(
+        Example("設定したあと") { copy(settings = settings.copy(guest = GuestWifi("Guest-WiFi")), guestPassword = "sample-password") },
+        Example("まだ設定していないとき") { copy(settings = settings.copy(guest = GuestWifi()), guestPassword = "") },
+    )
 
     private val auto = setOf("few", "one", "short", "long")
     val phrases = listOf(
