@@ -6,12 +6,15 @@ import android.net.ConnectivityManager
 import android.net.Network
 import io.github.mimimimineko.luma.data.Alert
 import io.github.mimimimineko.luma.data.DataRepository
+import io.github.mimimimineko.luma.data.FrameMedia
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.KeystoreSecretStore
 import io.github.mimimimineko.luma.data.LineFinder
 import io.github.mimimimineko.luma.data.OpenMeteo
 import io.github.mimimimineko.luma.data.PlaceFinder
 import io.github.mimimimineko.luma.data.SecretStore
+import io.github.mimimimineko.luma.data.SharedAlbum
+import io.github.mimimimineko.luma.data.SharedAlbums
 import io.github.mimimimineko.luma.data.SignImages
 import io.github.mimimimineko.luma.data.configStore
 import io.github.mimimimineko.luma.data.stillAcknowledged
@@ -24,6 +27,7 @@ import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +60,7 @@ open class LumaApp : Application() {
     val data by lazy { DataRepository(scope, config.filterNotNull().map { it.settings }, secrets, http, openMeteo, trainLines = config.filterNotNull().map { it.trainLines }, stationPicks = config.filterNotNull().map { it.stations }, prefecture = { places.prefecture(it) }) }
     val lines by lazy { LineFinder(data.odpt, secrets, data.odptStations) }
     val signs by lazy { SignImages(this) }
+    val albums by lazy { SharedAlbums(scope, config.filterNotNull().map { it.albums }, SharedAlbum(http), File(filesDir, "albums")) }
     val link by lazy {
         LinkController(this, scope, settings, secrets, change = { f -> updateSettings { it.copy(phone = f(it.phone)) } }, onRing = ::comeForward)
     }
@@ -80,16 +85,21 @@ open class LumaApp : Application() {
         if (started) return
         started = true
         data.start()
+        albums.start()
         link.start()
         display.start()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = data.refreshNow()
+                override fun onAvailable(network: Network) {
+                    data.refreshNow()
+                    albums.refreshNow()
+                }
             },
         )
         scope.launch {
-            // 外した路線の画像を片づける。設定を読み終えるまでは、どれが要らないか分からない。
+            // 外した路線の画像と、枠から外した写真を片づける。設定を読み終えるまでは、どれが要らないか分からない。
             signs.keepOnly(config.filterNotNull().first().trainLines.map { it.image }.toSet())
+            FrameMedia.of(this@LumaApp).keepOnly(config.filterNotNull().first().frameFiles)
         }
         scope.launch { data.trains.collect { forget() } }
         scope.launch {

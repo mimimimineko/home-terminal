@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
+import io.github.mimimimineko.luma.data.Album
 import io.github.mimimimineko.luma.data.DataRepository
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.MonitorState
@@ -40,6 +41,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
+import okhttp3.HttpUrl
 
 /** 項目が読める情報のすべて。now は分単位で進む。 */
 data class BoardData(
@@ -51,6 +53,8 @@ data class BoardData(
     /** つないだスマホ。つないでいなければ null。 */
     val phone: PhoneWords? = null,
     val stations: StationState = StationState(),
+    /** 写真の枠で使っている共有リンクの中身。 */
+    val albums: Map<HttpUrl, Feed<Album>> = emptyMap(),
 ) {
 
     val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)
