@@ -106,7 +106,7 @@ private fun JmaDetail(app: LumaApp, data: BoardData, choice: WeatherChoice, chan
     val offices by produceState(emptyList<JmaOffice>(), place) { value = app.places.prefecture(place)?.let(JmaWeather::offices).orEmpty() }
     val official = data.weather.value?.official ?: return Note("予報を読んでいます。")
     if (offices.isNotEmpty()) Choice("予報を出しているところ", offices.map { it.code to it.name }, official.office.code) { v -> change { it.copy(office = v, area = "", station = "") } }
-    if (official.areas.size > 1) Choice("予報の区域（${place.name}が入る区域を選んでください）", official.areas.map { it.code to it.name }, official.area(choice.area)?.code) { v -> change { it.copy(area = v.orEmpty()) } }
+    if (official.areas.size > 1) Choice("予報の区域（${place.name}に近いものを選んであります。違うときは選び直してください）", official.areas.map { it.code to it.name }, official.area(choice.area)?.code) { v -> change { it.copy(area = v.orEmpty()) } }
     else official.areas.firstOrNull()?.let { Note("予報の区域: ${it.name}") }
     if (official.stations.size > 1) Choice("最高と最低の気温の地点", official.stations.map { it.code to it.name }, official.station(choice.station)?.code) { v -> change { it.copy(station = v.orEmpty()) } }
     official.at?.let { at -> Note("気象庁の発表 " + at.atZone(JmaForecast.TOKYO).let { "%d月%d日 %d:%02d".format(it.monthValue, it.dayOfMonth, it.hour, it.minute) }) }

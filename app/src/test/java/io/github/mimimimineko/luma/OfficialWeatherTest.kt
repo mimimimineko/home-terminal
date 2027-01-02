@@ -4,6 +4,7 @@ import io.github.mimimimineko.luma.data.Day
 import io.github.mimimimineko.luma.data.Hour
 import io.github.mimimimineko.luma.data.Http
 import io.github.mimimimineko.luma.data.JmaOffice
+import io.github.mimimimineko.luma.data.JmaSpot
 import io.github.mimimimineko.luma.data.JmaWeather
 import io.github.mimimimineko.luma.data.JmaWords
 import io.github.mimimimineko.luma.data.LumaJson
@@ -142,9 +143,28 @@ class OfficialWeatherTest {
         assertEquals("450000", office("宮崎県", 31.9, 131.4))
         assertEquals("016000", office("北海道", 43.06, 141.35))
         assertEquals("017000", office("北海道", 41.77, 140.73))
-        assertEquals("460040", office("鹿児島県", 28.38, 129.49))
+        assertEquals("十勝は釧路といっしょに発表される", "014100", office("北海道", 42.92, 143.2))
+        assertEquals("奄美は鹿児島といっしょに発表される", "460100", office("鹿児島県", 28.38, 129.49))
         assertEquals("474000", office("沖縄県", 24.34, 124.16))
         assertNull(office("", 48.8, 2.3))
+    }
+
+    /** 選んでいないときは、場所に近い区域と地点になる。 */
+    @Test
+    fun theNearestAreaIsTheFirstChoice() {
+        fun near(prefecture: String, latitude: Double, longitude: Double): Pair<String, String> {
+            val place = Place("x", latitude, longitude)
+            return JmaSpot.nearest(JmaWeather.office(prefecture, place)!!, place)!!.let { it.area to it.station }
+        }
+        assertEquals("130010" to "44132", near("東京都", 35.61, 139.73))
+        assertEquals("130030" to "44263", near("東京都", 33.11, 139.79))
+        assertEquals("電文では熊谷が先に並ぶ", "110010" to "43241", near("埼玉県", 35.86, 139.65))
+        assertEquals("460040" to "88837", near("鹿児島県", 28.38, 129.49))
+        assertEquals("014030" to "20432", near("北海道", 42.92, 143.2))
+        assertEquals("011000" to "11016", near("北海道", 45.4, 141.7))
+        assertEquals("100010" to "42251", near("群馬県", 36.39, 139.06))
+        assertEquals("200030" to "48767", near("長野県", 35.51, 137.82))
+        assertEquals("370000" to "72086", near("香川県", 34.3, 134.0))
     }
 
     @Test
