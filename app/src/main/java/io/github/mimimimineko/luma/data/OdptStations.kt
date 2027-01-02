@@ -63,7 +63,22 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
                     },
                 )
             },
+            types.mapNotNull { (id, name) -> name?.let { id to it } }.toMap(),
         )
+    }
+
+    /** 普通しか止まらない駅の、両隣へたどって最初に上の種別が止まる駅。[REACH] 駅先までに見つからなければ、その側は出さない。 */
+    suspend fun near(pick: StationPick, here: StationTables, token: String?): List<NearStation> {
+        val at = here.order.indexOfFirst { it.id == pick.id }
+        if (at < 0) return emptyList()
+        val sides = listOf(here.order.take(at).reversed(), here.order.drop(at + 1)).map { it.take(REACH) }
+        val ids = sides.flatten().map { it.id }.distinct() - pick.id
+        if (ids.isEmpty()) return emptyList()
+        val types = ask(deskOf(pick.line), "odpt:StationTimetable", token, RawTable.serializer(), "odpt:station" to ids.joinToString(","))
+            .groupBy { it.station }.mapValues { (_, all) -> StationTables.upper(all.flatMap { it.departures }.filter { it.time != null }.map { here.types[it.type].orEmpty() }) }
+        val (before, after) = sides.map { side -> side.firstOrNull { it.id != pick.id && !types[it.id].isNullOrEmpty() }?.let { NearStation(StationPick(it.id, it.name, pick.line), types.getValue(it.id)) } }
+        if (before == null && after == null) return emptyList()
+        return listOfNotNull(before, NearStation(pick, emptyList()), after).distinctBy { it.pick.id }
     }
 
     private suspend fun stations(desk: TrainDesk, ids: List<String>, token: String?) = ids.chunked(AT_ONCE).flatMap { some ->
@@ -72,7 +87,7 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
 
     suspend fun spots(line: TrainLine, token: String?): List<TrainSpot> =
         ask(deskOf(line), "odpt:Train", token, RawTrain.serializer(), "odpt:railway" to line.id)
-            .map { TrainSpot(it.id, it.direction, it.from, it.to, it.delay, it.cars, it.date?.let(::moment), it.valid?.let(::moment)) }
+            .map { TrainSpot(it.id, it.direction, it.from, it.to, it.delay, it.cars, it.date?.let(::moment), it.valid?.let(::moment), it.type) }
 
     private fun deskOf(line: TrainLine): TrainDesk =
         TrainOperator.of(line.operator)?.desk ?: throw SourceException("この会社の時刻表は読めません")
@@ -122,6 +137,7 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
 
     @Serializable
     private data class RawTable(
+        @SerialName("odpt:station") val station: String? = null,
         @SerialName("dc:date") val date: String? = null,
         @SerialName("odpt:railDirection") val direction: String? = null,
         @SerialName("odpt:calendar") val calendar: String? = null,
@@ -146,6 +162,7 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
         @SerialName("dc:date") val date: String? = null,
         @SerialName("dct:valid") val valid: String? = null,
         @SerialName("odpt:railDirection") val direction: String? = null,
+        @SerialName("odpt:trainType") val type: String? = null,
         @SerialName("odpt:fromStation") val from: String? = null,
         @SerialName("odpt:toStation") val to: String? = null,
         @SerialName("odpt:delay") val delay: Int? = null,
@@ -160,6 +177,7 @@ class OdptStations(private val http: Http, private val url: (TrainDesk) -> Strin
 
         /** 1度に聞ける名前の数。11個以上を並べると、400で断られる（2027年1月2日に確認）。 */
         internal const val AT_ONCE = 10
+        private const val REACH = AT_ONCE / 2
 
         internal fun minuteOf(time: String): Int? {
             val (h, m) = time.split(':').takeIf { it.size >= 2 }?.map { it.toIntOrNull() ?: return null } ?: return null
