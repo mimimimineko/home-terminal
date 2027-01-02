@@ -21,6 +21,7 @@ import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.WakePermission
 import io.github.mimimimineko.luma.link.LinkController
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.GuestWifi
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
@@ -59,6 +60,20 @@ open class LumaApp : Application() {
     val link by lazy {
         LinkController(this, scope, settings, secrets, change = { f -> updateSettings { it.copy(phone = f(it.phone)) } }, onRing = ::comeForward)
     }
+    private val _guestPassword by lazy { MutableStateFlow(secrets.token(GUEST_SECRET).orEmpty()) }
+
+    /** 来客用Wi-Fiのパスワード。保存していなければ空。 */
+    val guestPassword: StateFlow<String> get() = _guestPassword
+
+    /** [password] が null なら、保存してあるものを使い続ける。 */
+    fun saveGuestWifi(wifi: GuestWifi, password: String?) {
+        if (password != null) {
+            secrets.setToken(GUEST_SECRET, password)
+            _guestPassword.value = password.trim()
+        }
+        updateSettings { it.copy(guest = wifi) }
+    }
+
     val display by lazy { DisplayController(this, scope, settings, link.glow) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
 
     /** 「確認した」アラートの目印（[Alert.mark]）と、押した時刻。同じアラートで何度も画面をふさがない。 */
@@ -119,5 +134,9 @@ open class LumaApp : Application() {
 
     fun updateBoard(change: (Board) -> Board) {
         scope.launch { store.updateData { it.copy(board = change(it.board)) } }
+    }
+
+    private companion object {
+        const val GUEST_SECRET = "GUEST_WIFI"
     }
 }

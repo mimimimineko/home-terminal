@@ -51,6 +51,8 @@ data class BoardData(
     /** つないだスマホ。つないでいなければ null。 */
     val phone: PhoneWords? = null,
     val stations: StationState = StationState(),
+    /** 来客用Wi-Fiのパスワード。保存していなければ空。 */
+    val guestPassword: String = "",
 ) {
 
     val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)

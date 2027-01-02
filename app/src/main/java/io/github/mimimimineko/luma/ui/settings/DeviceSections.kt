@@ -156,6 +156,9 @@ internal fun AboutSection() {
                 "鉄道会社の標識の書体そのものではなく、形の近い書体です。ライセンスの全文は、問い合わせ先と同じ場所の third_party/fonts にあります。",
         )
     }
+    Fold("QRコードの部品のライセンス", "Apache License 2.0") {
+        Note("QRコードは ZXing（https://github.com/zxing/zxing）で作っています。ライセンスの全文: https://www.apache.org/licenses/LICENSE-2.0\nQRコードは株式会社デンソーウェーブの登録商標です。")
+    }
 }
 
 private const val CONTACT = "https://github.com/mimimimineko/home-terminal/issues"

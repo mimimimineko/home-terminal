@@ -15,6 +15,7 @@ import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.Weather
 import io.github.mimimimineko.luma.link.NextAlarm
 import io.github.mimimimineko.luma.link.PhoneWords
+import io.github.mimimimineko.luma.model.GuestWifi
 import io.github.mimimimineko.luma.model.Metric
 import io.github.mimimimineko.luma.model.Settings
 import io.github.mimimimineko.luma.model.Severity
@@ -60,5 +61,5 @@ internal val sampleBoard: BoardData by lazy {
         ),
         PhoneWords("接続中", "スマホとつながっています", false, NextAlarm(now.plusDays(1).withHour(6).withMinute(30).toInstant().toEpochMilli()), null),
         SampleStations.state(now),
-    )
+    ).let { it.copy(settings = it.settings.copy(guest = GuestWifi("Guest-WiFi")), guestPassword = "sample-password") }
 }
