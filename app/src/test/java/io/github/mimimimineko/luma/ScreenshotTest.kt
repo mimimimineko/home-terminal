@@ -47,11 +47,15 @@ import io.github.mimimimineko.luma.data.StationName
 import io.github.mimimimineko.luma.data.StationOptions
 import io.github.mimimimineko.luma.data.StationPick
 import io.github.mimimimineko.luma.data.StationState
-import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
+import io.github.mimimimineko.luma.data.TimeOfDay
+import io.github.mimimimineko.luma.device.Battery
+import io.github.mimimimineko.luma.device.DeviceState
+import io.github.mimimimineko.luma.device.NetworkKind
+import io.github.mimimimineko.luma.device.NetworkState
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.link.NextAlarm
@@ -390,6 +394,19 @@ class ScreenshotTest {
     private val phone = PhoneWords("接続中", "スマホとつながっています", false, NextAlarm(LocalDateTime.of(2026, 12, 27, 6, 30).atZone(Samples.tokyo).toInstant().toEpochMilli()), null)
 
     @Test fun morningWithTrains() = home("morning-trains", trains(Samples.data(at(7, 52), Sky.SUNNY), "京浜東北線" to late, "山手線" to fine, "りんかい線" to fine).copy(phone = phone))
+
+    private fun BoardData.on(device: DeviceState) = copy(phone = this@ScreenshotTest.phone, device = device)
+
+    @Test fun cornerBadges() = home("corner", Samples.data(sky = Sky.SUNNY).on(DeviceState(Battery(82, plugged = true), NetworkState(NetworkKind.WIFI, level = 3))), "nature")
+    @Test fun cornerTrouble() = home("corner-trouble", Samples.data().on(DeviceState(Battery(14, plugged = false), NetworkState(NetworkKind.WIFI, online = false))))
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun cornerPhone() = home("corner-phone", Samples.data().on(DeviceState(Battery(100, plugged = true), NetworkState(NetworkKind.WIFI, level = 1))))
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun cornerPhoneTrouble() = home("corner-phone-trouble", Samples.data().on(DeviceState(Battery(14, plugged = false), NetworkState(NetworkKind.WIFI, online = false))))
 
     @Test
     fun trainAndPhoneItems() {

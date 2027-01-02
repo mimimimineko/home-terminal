@@ -79,7 +79,7 @@ enum class SettingsPage(val label: String, val group: String, /** 探すとき�
     PHONE("スマホの目覚まし", "出す情報", listOf("WakeClock", "アラーム", "朝焼け", "音量", "スヌーズ")),
     ALERT("アラートの知らせ方", "知らせと端末", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
     LIGHT("明るさと消灯", "知らせと端末", listOf("輝度", "照度センサー", "暗い", "画面を消す", "夜")),
-    DEVICE("つけっぱなしの備え", "知らせと端末", listOf("再起動", "自動で開く", "許可", "焼き付き")),
+    DEVICE("つけっぱなしの備え", "知らせと端末", listOf("再起動", "自動で開く", "許可", "焼き付き", "電池", "バッテリー", "充電", "Wi-Fi", "ネットワーク")),
     ABOUT("このアプリについて", "知らせと端末", listOf("版", "バージョン", "問い合わせ", "出典", "書体", "ライセンス")),
     EXAMPLE("表示の例", "", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
     CONNECT("接続の確認", "", listOf("通信", "つながらない", "更新"));
@@ -227,7 +227,7 @@ private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: Boa
     SettingsPage.PHONE -> PhoneSection(app, config.settings.phone, data)
     SettingsPage.ALERT -> AlertSection(app, config, data, onTrial)
     SettingsPage.CONNECT -> ConnectionSection(app, config, data, onPage)
-    SettingsPage.DEVICE -> DeviceSection(app, config)
+    SettingsPage.DEVICE -> DeviceSection(app, config, data)
     SettingsPage.ABOUT -> AboutSection()
 }
 
