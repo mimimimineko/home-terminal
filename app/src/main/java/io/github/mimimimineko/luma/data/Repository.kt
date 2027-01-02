@@ -126,7 +126,7 @@ class DataRepository(
         if (choice.source != WeatherSource.JMA) return base
         val home = prefecture(place) ?: throw SourceException("気象庁の予報は、日本の中の場所でだけ使えます")
         val office = JmaWeather.offices(home).firstOrNull { it.code == choice.office } ?: JmaWeather.office(home, place) ?: throw SourceException("この場所の予報は、気象庁にありません")
-        return jma.forecast(office).over(base, choice.area, choice.station)
+        return jma.forecast(office).near(place).over(base, choice.area, choice.station)
     }
 
     /** これから1時間の雨。届かないときは、古い値を残さず消す。保存してはいけない決まりもある。 */
