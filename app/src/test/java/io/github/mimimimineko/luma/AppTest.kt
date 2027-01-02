@@ -1,5 +1,9 @@
 package io.github.mimimimineko.luma
 
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.os.BatteryManager
+import android.os.Looper
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.mimimimineko.luma.data.LumaJson
+import io.github.mimimimineko.luma.device.DeviceWatch
 import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.link.PairReply
 import io.github.mimimimineko.luma.link.PairRequest
@@ -24,10 +29,12 @@ import io.github.mimimimineko.luma.link.Protocol
 import io.github.mimimimineko.luma.link.Request
 import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Board
+import io.github.mimimimineko.luma.model.CornerSign
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Source
 import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.model.WeatherSource
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -36,8 +43,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowNetwork
 
 /** 本物の画面を起動して、触ってたどる。 */
 @RunWith(RobolectricTestRunner::class)
@@ -72,6 +81,32 @@ class AppTest {
         compose.waitUntil(5_000) { app.config.value?.board?.theme == "white" }
         compose.onNodeWithText("閉じる").performClick()
         compose.onNodeWithText("Lumaの設定").assertDoesNotExist()
+    }
+
+    /** 電池と通信の変化が画面の右下に出て、押すと設定が開き、出し方を変えられる。 */
+    @Test
+    fun theDeviceShowsItsBatteryAndNetwork() {
+        fun battery(level: Int, plugged: Int) = app.sendBroadcast(
+            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, plugged)
+                .putExtra(BatteryManager.EXTRA_STATUS, if (plugged != 0) BatteryManager.BATTERY_STATUS_CHARGING else BatteryManager.BATTERY_STATUS_DISCHARGING),
+        )
+        battery(164, BatteryManager.BATTERY_PLUGGED_AC)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("82%").fetchSemanticsNodes().isNotEmpty() }
+        val network = shadowOf(app.getSystemService(ConnectivityManager::class.java))
+        network.networkCallbacks.forEach { it.onLost(ShadowNetwork.newInstance(1)) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(DeviceWatch.SETTLE_MILLIS))
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("未接続").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("82%").performClick()
+        compose.onNodeWithText("電池: 82%、充電中").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/settings-device.png")
+
+        compose.onAllNodesWithText("問題があるときだけ")[1].performClick()
+        compose.waitUntil(5_000) { app.settings.value.batterySign == CornerSign.TROUBLE }
+        compose.onNodeWithText("閉じる").performClick()
+        compose.onNodeWithText("未接続").assertIsDisplayed()
+        compose.onNodeWithText("82%").assertDoesNotExist()
+        battery(30, 0)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("15%").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
