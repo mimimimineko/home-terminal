@@ -58,7 +58,7 @@ internal object ScreenTemplates {
     /** 登録した監視の値を、上から順に1つずつ入れるグラフ。 */
     private fun value(place: Int, x: Int, y: Int, w: Int, h: Int, view: String) = item("metric", x, y, w, h, view, options = mapOf(PLACE to "$place", "metric" to "sample-$place"))
 
-    val all: List<Template> = weather() + byLines() + trains() + outing() + rooms() + living() + calendar() + clocks() + relaxing() + simple() + guests() + seasons() + monitoring() + turning() + sets()
+    val all: List<Template> = weather() + byLines() + trains() + outing() + rooms() + living() + calendar() + clocks() + relaxing() + simple() + photos() + guests() + seasons() + monitoring() + turning() + sets()
 
     private fun weather() = listOf(
         one(
@@ -517,6 +517,35 @@ internal object ScreenTemplates {
         one(
             "横に3段", "時計、時間ごと、週間を段に分けて", "すっきり",
             item("clock", 0, 0, 6, 3, tone = CLEAR), item("weather", 6, 0, 6, 3, "now"), item("hourly", 0, 3, 12, 2, "table", tone = BLUE), item("weekly", 0, 5, 12, 3, "strip"),
+        ),
+    )
+
+    private fun photos() = listOf(
+        one("写真だけ", "画面いっぱいのフォトフレーム", "写真と動画", item("photo", 0, 0, 12, 8, "fill")),
+        one(
+            "写真と時計", "大きな写真の横に、時刻と日付と天気", "写真と動画",
+            item("photo", 0, 0, 8, 8, "fill"), item("clock", 8, 0, 4, 3, tone = CLEAR), item("date", 8, 3, 4, 2, tone = CLEAR), item("weather", 8, 5, 4, 3, tone = BLUE),
+        ),
+        one(
+            "写真と今日の情報", "写真の下に、天気と運行状況と傘", "写真と動画",
+            item("photo", 0, 0, 8, 5, "fill"), item("clock", 8, 0, 4, 2, tone = CLEAR), item("weather", 8, 2, 4, 3, "detail", BLUE), item("hourly", 0, 5, 8, 3, "table"), item("rain", 8, 5, 4, 3, "umbrella", ORANGE),
+        ),
+        one(
+            "写真と電車", "出かける前に、写真の横で次の電車", "写真と動画",
+            item("photo", 0, 0, 6, 5, "fill"), item("station", 6, 0, 6, 5, "platform"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("train", 5, 5, 7, 3),
+        ),
+        one(
+            "白いふちの写真", "写真を飾るように。暦とことばを添えて", "写真と動画",
+            item("photo", 0, 0, 7, 8, "paper", CLEAR), item("clock", 7, 0, 5, 3, tone = CLEAR), item("date", 7, 3, 5, 2, tone = CLEAR), item("text", 7, 5, 5, 3, "text", options = season),
+            ground = 1,
+        ),
+        one(
+            "写真を2つ", "別々の写真や動画を並べて", "写真と動画",
+            item("photo", 0, 0, 6, 5, "fill"), item("photo", 6, 0, 6, 5, "fill"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("date", 5, 5, 3, 3, tone = CLEAR), item("weather", 8, 5, 4, 3),
+        ),
+        one(
+            "家族の写真と予定", "写真、カレンダー、今日のメモ", "写真と動画",
+            item("photo", 0, 0, 7, 5, "fill"), item("date", 7, 0, 5, 5, "calendar"), item("clock", 0, 5, 5, 3, tone = CLEAR), item("text", 5, 5, 7, 3, "text", ORANGE, note),
         ),
     )
 
