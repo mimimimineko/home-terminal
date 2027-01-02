@@ -44,21 +44,25 @@ internal val sampleBoard: BoardData by lazy {
         },
         feels = 16.0, windFrom = 180, pressure = 1014.0,
     )
-    val metric = Metric("sample", "サーバーCPU", Source.GRAFANA, "", unit = "%")
+    // ひな形の「値を並べる」枠は、ここの順に入る。
+    val metrics = listOf("サーバーCPU", "メモリ", "ディスク", "回線の混み具合").mapIndexed { i, label -> Metric("sample-$i", label, Source.GRAFANA, "", unit = "%") }
     val lines = TrainLine.OPEN + OdptTrains.common.take(3)
+    val shown = (lines + TrainLine.SPARE).distinctBy { it.id }
     val alert = Alert("sample", "NASの空きが少なくなっています", "nas-01", Severity.WARNING, now.minusMinutes(35).toInstant(), Source.GRAFANA)
     BoardData(
-        now, Settings(metrics = listOf(metric), trains = lines), Feed(weather, read),
+        now, Settings(metrics = metrics, trains = lines), Feed(weather, read),
         MonitorState(
             mapOf(Source.GRAFANA to Feed(SourceStatus(listOf(alert), 24), read)),
-            mapOf(metric.id to Feed(Series((0..60).map { Series.Point(read.minusSeconds((60 - it) * 180L), 24 + 9 * sin(it / 6.0) + it * 7 % 5) }, "%"), read)),
+            metrics.mapIndexed { i, metric ->
+                metric.id to Feed(Series((0..60).map { Series.Point(read.minusSeconds((60 - it) * 180L), 24 + 17 * i + (9 - 2 * i) * sin(it / (6.0 + 3 * i)) + it * 7 % 5) }, "%"), read)
+            }.toMap(),
         ),
         TrainState(
-            lines.mapIndexed { i, line ->
+            shown.mapIndexed { i, line ->
                 line.id to Feed(if (i == 1) TrainStatus(false, "遅延", "車両点検の影響で、一部の列車に遅れが出ています。", read) else TrainStatus(true, "平常運転", "", read), read)
             }.toMap(),
         ),
         PhoneWords("接続中", "スマホとつながっています", false, NextAlarm(now.plusDays(1).withHour(6).withMinute(30).toInstant().toEpochMilli()), null),
-        SampleStations.state(now),
+        SampleStations.several(now),
     )
 }

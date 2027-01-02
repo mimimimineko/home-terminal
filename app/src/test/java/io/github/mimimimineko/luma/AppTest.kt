@@ -26,6 +26,7 @@ import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Source
+import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.model.WeatherSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -366,6 +367,7 @@ class AppTest {
         compose.onNodeWithText("配置を変える").performClick()
         val before = app.config.value!!.board
         compose.onNodeWithText("ひな形").performClick()
+        compose.onNodeWithText("お出かけ ${Templates.all.count { it.group == "お出かけ" }}").performClick()
         compose.onNodeWithText("お出かけ前の確認").performClick()
         compose.onNodeWithText("いまの画面と置き換える").performClick()
         compose.waitUntil(5_000) { app.config.value!!.board != before }

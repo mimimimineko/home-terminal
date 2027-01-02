@@ -15,6 +15,12 @@ data class StationPick(val id: String, val name: String, val line: TrainLine) {
     companion object {
         /** 本人の希望で、最初は大森駅。 */
         val OMORI = StationPick("odpt.Station:JR-East.KeihinTohokuNegishi.Omori", "大森", TrainLine.KEIHIN_TOHOKU)
+
+        /** 何路線か並べるひな形に、初めに入れる駅。大森のほかは、トークンがなくても出る都営の駅。 */
+        val SPARE = listOf(
+            OMORI, StationPick("odpt.Station:Toei.Asakusa.Shimbashi", "新橋", TrainLine.ASAKUSA),
+            StationPick("odpt.Station:Toei.Mita.Mita", "三田", TrainLine.MITA), StationPick("odpt.Station:Toei.Shinjuku.Jimbocho", "神保町", TrainLine.OPEN[1]),
+        )
     }
 }
 

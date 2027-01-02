@@ -19,7 +19,7 @@
 - カウントダウン。「毎月25日、土日祝なら直前の平日」「第2金曜日」「月末」のようなくり返しも選べます。祝日は法律の決まりから計算するので、年が変わっても動きます
 - 天気の情報源は、気象庁と Open-Meteo から選べます。気象庁を選ぶと、天気、最高と最低の気温、降水確率、3時間ごとの天気を、発表のとおりに出します。Yahoo! JAPAN の Client ID を入れると、これから1時間の雨も出せます
 - 季節、天気、時間帯、曜日、祝日に合わせて変わることば。数文字、ひとこと、短い文、長い文から選べます
-- 画面のひな形32種類(順に切り替わる組を含む)と、中身が順に入れ替わる組17種類
+- 画面のひな形131種類(順に切り替わる組を含む)と、中身が順に入れ替わる枠の組42種類。電車は、1路線用から4路線用まで
 - 「傘がいるとき」「電車が遅れているとき」などに画面がどう変わるかの例
 - Grafana と Zabbix の監視。重大なアラートは画面いっぱいに出し、値が古いときは「正常」と言わず「不明」にします
 - アラートの知らせ方は、重大と警告のそれぞれで、全画面、L字、バナー、流れるテロップから選べます。画面のふちの点滅も組み合わせられます。全画面のほかは、いつもの画面を縮めて出すので表示が隠れません
@@ -97,7 +97,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 | 発車標の見せ方 | `ui/item/StationItems.kt`、電光掲示板は `ui/item/LedMatrix.kt` |
 | 路線の記号と色の初期値 | `data/LineMarks.kt` |
 | 路線記号の札の形 | `data/LineShape.kt` と `ui/item/LineBadge.kt` |
-| 画面と枠のひな形 | `model/Templates.kt`。変えたら `LUMA_PICTURES=write ./gradlew testDebugUnitTest --tests '*PicturesTest*'` で見本の絵を描き直す |
+| 画面と枠のひな形 | `model/ScreenTemplates.kt`、`model/FrameTemplates.kt`。変えたら `LUMA_PICTURES=write ./gradlew testDebugUnitTest --tests '*PicturesTest*'` で見本の絵を描き直す |
 | おまかせのことば | `data/PhraseBook.kt` |
 | 表示の例 | `ui/item/Examples.kt` |
 | 項目ごとの選択肢 | `ui/item/ItemKinds.kt` の `ItemOption` |
