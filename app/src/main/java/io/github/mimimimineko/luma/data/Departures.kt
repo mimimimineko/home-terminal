@@ -175,10 +175,6 @@ data class Sign(
     /** 列車の位置の時刻。null なら、時刻表の予定しか分からない。 */
     val seenAt: Instant?,
     val approach: Approach?,
-    /** 次の電車が、手前の駅を出てこの駅に向かっている。 */
-    val coming: Boolean,
-    /** 次の電車が、この駅にいる。 */
-    val here: Boolean,
     /** 今日の電車はもうなく、[rows] は次の日のもの。 */
     val over: Boolean,
 ) {
@@ -226,12 +222,9 @@ data class Sign(
             }
             // 1本も届かないのは、走っていないのか、位置が出ていないのか区別できない。分からないものとして扱う。
             val seen = if (live.isEmpty()) null else live.mapNotNull { it.at }.minOrNull() ?: spots?.updatedAt
-            val next = left.firstOrNull()?.spot
             return Sign(
                 shown, StationTables.label(table.firstOrNull()?.calendar.orEmpty()), table.mapNotNull { it.made }.minOrNull(), seen,
                 if (way.isEmpty() || seen == null) null else Approach(way + tables.station, marks.sortedBy { it.position }),
-                coming = next != null && way.isNotEmpty() && next.from == way.last().id && next.to == tables.station.id,
-                here = next != null && next.from == tables.station.id && next.to == null,
                 over = left.isEmpty(),
             )
         }

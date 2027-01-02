@@ -87,7 +87,6 @@ object Examples {
 
     val stations = listOf(
         station("いつもどおり", 9, SampleStations.Scene.ONTIME),
-        station("電車が来るとき", 9, SampleStations.Scene.COMING),
         station("遅れているとき", 9, SampleStations.Scene.LATE),
         station("止まっているとき", 9, SampleStations.Scene.PLANNED, TrainStatus(false, "運転見合わせ", "強風の影響で、運転を見合わせています。", null)),
         station("列車の位置が分からないとき", 9, SampleStations.Scene.PLANNED),

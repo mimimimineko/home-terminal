@@ -96,11 +96,9 @@ class StationsTest {
         val late = sign(all, at, spot("a", "大井町", "大森", 240))
         assertEquals(listOf("10:00", "10:06"), late.rows.map { it.time })
         assertEquals(4, late.rows.first().delay)
-        assertTrue(late.coming)
-        assertTrue(sign(all, at, spot("a", "大森", null, 240)).here)
+        assertEquals("この駅に止まっている", listOf("10:00", "10:06"), sign(all, at, spot("a", "大森", null, 240)).rows.map { it.time })
         val gone = sign(all, at, spot("a", "大森", "蒲田", 240))
         assertEquals("もう出た", listOf("10:06"), gone.rows.map { it.time })
-        assertFalse(gone.coming)
         // 位置のデータの期限が切れたら、時刻表の予定に戻る。
         val old = sign(all, at, spot("a", "大井町", "大森", 240, until = at.minusMinutes(1)))
         assertEquals(listOf("10:06"), old.rows.map { it.time })
