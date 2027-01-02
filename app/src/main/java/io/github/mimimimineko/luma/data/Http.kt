@@ -1,5 +1,6 @@
 package io.github.mimimimineko.luma.data
 
+import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -11,12 +12,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /** 画面にそのまま出せる日本語の理由を持つ失敗。[certificate] は、確認できずに断った証明書。[code] は、サーバーが返した番号。 */
 class SourceException(message: String, cause: Throwable? = null, val certificate: ServerCertificate? = null, val code: Int? = null) : IOException(message, cause)
@@ -65,6 +68,41 @@ class Http(
     suspend fun get(url: HttpUrl, token: String? = null): String =
         send(Request.Builder().url(url).bearer(token).build())
 
+    /** 転送をたどって着いた先のURLと、その中身。 */
+    suspend fun page(url: HttpUrl): Pair<HttpUrl, String> = send(Request.Builder().url(url).build()) { it.request.url to it.body.string() }
+
+    suspend fun postForm(url: HttpUrl, fields: Map<String, String>): String =
+        send(Request.Builder().url(url).post(FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()).build())
+
+    /** 大きなものを [file] へ受け取る。[limit] バイトを超えるものは断る。途中で失敗したら、書きかけを残さない。 */
+    suspend fun download(url: HttpUrl, file: File, limit: Long) {
+        val part = File(file.path + ".part")
+        try {
+            send(Request.Builder().url(url).build(), patient) { response ->
+                if (response.body.contentLength() > limit) throw SourceException("大きすぎます")
+                part.outputStream().use { out ->
+                    response.body.byteStream().use { from ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = from.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > limit) throw SourceException("大きすぎます")
+                            out.write(buffer, 0, n)
+                        }
+                    }
+                }
+            }
+            if (!part.renameTo(file)) throw SourceException("保存できません")
+        } finally {
+            part.delete()
+        }
+    }
+
+    /** 動画のように、受け取り終わるまで長くかかるもの用。 */
+    private val patient by lazy { client.newBuilder().callTimeout(15, TimeUnit.MINUTES).build() }
+
     suspend fun postJson(url: HttpUrl, body: String, token: String? = null): String =
         send(Request.Builder().url(url).bearer(token).post(body.toRequestBody(JSON)).build())
 
@@ -72,7 +110,9 @@ class Http(
         if (!token.isNullOrBlank()) header("Authorization", "Bearer ${token.trim()}")
     }
 
-    private suspend fun send(request: Request): String = runInterruptible(Dispatchers.IO) {
+    private suspend fun send(request: Request): String = send(request) { it.body.string() }
+
+    private suspend fun <T> send(request: Request, client: OkHttpClient = this.client, read: (Response) -> T): T = runInterruptible(Dispatchers.IO) {
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -88,7 +128,7 @@ class Http(
                         code = response.code,
                     )
                 }
-                response.body.string()
+                read(response)
             }
         } catch (e: SourceException) {
             throw e

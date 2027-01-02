@@ -119,6 +119,7 @@ private fun Root(app: LumaApp) {
     val trains by app.data.trains.collectAsStateWithLifecycle()
     val stations by app.data.stations.collectAsStateWithLifecycle()
     val device by app.device.state.collectAsStateWithLifecycle()
+    val albums by app.albums.state.collectAsStateWithLifecycle()
     val phone by app.link.words.collectAsStateWithLifecycle()
     val morning by app.link.morning.collectAsStateWithLifecycle()
     val display by app.display.state.collectAsStateWithLifecycle()
@@ -132,7 +133,7 @@ private fun Root(app: LumaApp) {
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
     var backToEdit by rememberSaveable { mutableStateOf(false) }
-    val data = BoardData(now, loaded.settings, remember(weather, rain) { weather.value?.let { weather.copy(value = it.copy(soon = rain.value.orEmpty())) } ?: weather }, monitor, trains, phone, stations, device, guestPassword)
+    val data = BoardData(now, loaded.settings, remember(weather, rain) { weather.value?.let { weather.copy(value = it.copy(soon = rain.value.orEmpty())) } ?: weather }, monitor, trains, phone, stations, device, albums, guestPassword)
     val alerts = AlertPlan.of(monitor.alerts, data.trainAlerts(loaded.trainLines), loaded.settings, stillClosed(acknowledged, now.toInstant(), loaded.settings.trainAlerts.againMinutes))
     var trial by remember { mutableStateOf<Alert?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。

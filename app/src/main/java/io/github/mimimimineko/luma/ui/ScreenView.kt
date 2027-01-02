@@ -143,7 +143,7 @@ fun ScreenView(
                 placed += Placed(now, area, tone.fill)
                 val turns = hand != null && pager.turns
                 Box(Modifier.offset(cellW * item.x, cellH * item.y).size(cellW * item.w, cellH * item.h).then(if (turns) Modifier.swipeToTurn(pager, hand) else Modifier)) {
-                    CompositionLocalProvider(LocalPager provides pager) { Tile(now, look, tone, data, minOf(cellH, cellW * 1.15f), area, side) }
+                    CompositionLocalProvider(LocalPager provides pager) { Tile(now, look, tone, data, minOf(cellH, cellW * 1.15f), area, side, item.bleeds) }
                     // 画面の下には操作の札が出るので、下の端の枠では、それを避けて上に寄せる。
                     if (turns && hand.shown) TurnButtons(pager, hand, ItemKinds.of(now.kind)?.label.orEmpty(), if (item.bottom == rows) -0.6f else 0f)
                 }
@@ -220,25 +220,32 @@ private fun Modifier.halo(color: Color, width: Dp): Modifier = drawWithCache {
 private const val HALO_STEPS = 12
 
 @Composable
-private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp, area: Rect, side: Side?) {
+private fun Tile(item: Item, look: Look, tone: Tone, data: BoardData, cell: Dp, area: Rect, side: Side?, bleeds: Boolean) {
     val filled = tone.fill != Color.Transparent
     val shape = RoundedCornerShape(cell * look.corner)
     val gap = cell * 0.05f
+    // 縁取りと余白。写真を入れた枠では、写真のときだけ外せるよう、中身ごとに付ける。
+    val margin = Modifier.then(tone.halo?.let { Modifier.halo(it, cell * 0.035f) } ?: Modifier)
+        .padding(horizontal = cell * (if (filled) 0.22f else 0.12f), vertical = cell * (if (filled && item.h > 1) 0.14f else 0.04f))
     Box(
         Modifier.fillMaxSize()
             .then(if (side == null) Modifier else Modifier.flowing(side, side.partner(item), area, tone.fill, gap, cell * look.corner))
             .padding(gap).clip(shape)
             .background(if (side == null) tone.fill else Color.Transparent)
-            .then(tone.halo?.let { Modifier.halo(it, cell * 0.035f) } ?: Modifier)
-            .padding(horizontal = cell * (if (filled) 0.22f else 0.12f), vertical = cell * (if (filled && item.h > 1) 0.14f else 0.04f)),
+            .then(if (bleeds) Modifier else margin),
     ) {
         val face = Face(item.kind, item.view, item.options)
-        if (item.more.isEmpty()) FaceContent(face, ItemScope(data, item, look, tone, cell))
-        else MotionHost(face, item.turnMotion, Modifier.fillMaxSize(), Motions.forTile, bare = true) { shown ->
-            FaceContent(shown, ItemScope(data, item.showing(shown), look, tone, cell))
+        @Composable
+        fun content(shown: Face) {
+            val scope = ItemScope(data, item.showing(shown), look, tone, cell)
+            if (bleeds) Box(if (ItemKinds.of(shown.kind)?.bleed == true) Modifier.fillMaxSize() else margin.fillMaxSize()) { FaceContent(shown, scope) } else FaceContent(shown, scope)
         }
+        if (item.more.isEmpty()) content(face)
+        else MotionHost(face, item.turnMotion, Modifier.fillMaxSize(), Motions.forTile, bare = true) { content(it) }
     }
 }
+
+private val Item.bleeds get() = faces.any { ItemKinds.of(it.kind)?.bleed == true }
 
 /** 1つの枠だけを、背景の絵なしで描く。配置画面の見本に使う。 */
 @Composable
@@ -247,7 +254,7 @@ internal fun LoneTile(item: Item, theme: LumaTheme, mood: Mood, data: BoardData)
     val area = Rect(0f, 0f, item.w / Grid.COLS.toFloat(), item.h / Grid.ROWS.toFloat())
     val cell = minOf(maxHeight / item.h, maxWidth / item.w * 1.15f)
     Box(Modifier.fillMaxSize().background(look.ground)) {
-        Tile(item, look, theme.tone(look, mood, item, area), data, cell, area, null)
+        Tile(item, look, theme.tone(look, mood, item, area), data, cell, area, null, item.bleeds)
     }
 }
 

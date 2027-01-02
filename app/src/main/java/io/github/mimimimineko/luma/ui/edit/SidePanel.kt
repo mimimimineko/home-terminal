@@ -290,6 +290,7 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
             }
             is ItemOption.Lines -> FrameLines(option.label, data.settings.trains, face.options, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
             is ItemOption.Station -> StationChooser(option.label, face.options, data, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
+            is ItemOption.Photos -> PhotoForm(face.options, data, ::set) { change -> state.changeFace { it.copy(options = change(it.options)) } }
             is ItemOption.Wifi -> Group("${option.label}: ${data.settings.guest.name.ifBlank { "まだ決めていません" }}") {
                 OutlinedButton({ onSettings(SettingsPage.GUEST) }) { Text(if (data.settings.guest.name.isBlank()) "設定でWi-Fiを入れる" else "設定で変える") }
             }
@@ -306,7 +307,7 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
 
 /** 文字の入力。打つのを少し止めるか、ほかへ移ると保存する。1文字ごとに保存すると「元に戻す」が細かくなりすぎる。 */
 @Composable
-private fun TextOption(option: ItemOption.Text, saved: String, onSave: (String) -> Unit) {
+internal fun TextOption(option: ItemOption.Text, saved: String, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(saved) }
     var sent by remember { mutableStateOf(saved) }
     fun send() {
