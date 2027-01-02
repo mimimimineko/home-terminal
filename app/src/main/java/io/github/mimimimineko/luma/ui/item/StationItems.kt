@@ -18,20 +18,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.Approach
+import io.github.mimimimineko.luma.data.NearStation
 import io.github.mimimimineko.luma.data.Sign
 import io.github.mimimimineko.luma.data.SignRow
 import io.github.mimimimineko.luma.data.StationFeeds
@@ -44,6 +50,7 @@ import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.data.TrainStatus
 import io.github.mimimimineko.luma.data.argb
 import io.github.mimimimineko.luma.ui.theme.Tone
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -55,6 +62,9 @@ internal class Board(val pick: StationPick, val tables: StationTables, val direc
     val level: TrainLevel? get() = news?.let(TrainLevel::of)
     val words: String get() = news?.let { "${it.headline}　${it.detail}".trim() }.orEmpty()
     val next get() = sign.rows.firstOrNull()
+
+    /** 都営浅草線の南行きには、手前の泉岳寺で京急へ分かれて、この駅を通らない列車もいる。 */
+    val passing: String get() = if (line.id == "odpt.Railway:Toei.Asakusa") "止まりません" else "通過"
 }
 
 /** 本物の発車標のような黒い板に白い文字。2色だけのテーマと、本人が色を選んだ枠では、その色に従う。 */
@@ -81,10 +91,55 @@ private fun ItemScope.OnPanel(content: @Composable ItemScope.() -> Unit) {
 /** [least] は、1つの方面を見せるのに要る高さ。両方の方面が入れば上下に並べ、入らなければ順に見せる。 */
 @Composable
 private fun ItemScope.Signs(least: Int, content: @Composable ItemScope.(Board) -> Unit) = OnPanel {
-    val pick = StationOptions.station(item.options)
+    val home = StationOptions.station(item.options)
+    val near = data.stations.near[home.id].orEmpty()
+    // 見本や配置の画面では押せないので出さない。低い枠では、時刻の場所がなくなる。
+    if (near.size < 2 || LocalStill.current || item.h < 3 || item.w < 3) return@OnPanel Station(home, home, least, content)
+    val pick = Detours.of(item.id, home, near, data.now.toInstant())
+    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(cell * 0.1f)) {
+        Box(Modifier.weight(1f)) { Station(pick, home, least, content) }
+        NearButtons(near, pick) { Detours.go(item.id, home, it, data.now.toInstant()) }
+    }
+}
+
+/** 普通しか止まらない駅から、特急などが止まる近くの駅へ切り替えるボタン。 */
+@Composable
+private fun ItemScope.NearButtons(near: List<NearStation>, now: StationPick, onPick: (StationPick) -> Unit) = Row(Modifier.fillMaxWidth().height(cell * 0.46f), Arrangement.spacedBy(cell * 0.1f)) {
+    for (n in near) {
+        val on = n.pick.id == now.id
+        val shape = RoundedCornerShape(cell * 0.1f)
+        val types = if (n.types.isEmpty()) "普通" else n.types.take(2).joinToString("・")
+        Box(
+            Modifier.weight(1f).fillMaxHeight().clip(shape).then(if (on) Modifier.background(tone.ink) else Modifier.border(1.5.dp, tone.muted, shape))
+                .selectable(on, role = Role.Tab) { onPick(n.pick) }.padding(horizontal = cell * 0.08f),
+            Alignment.Center,
+        ) { Words(if (item.w >= 5) "${n.pick.name}　$types" else n.pick.name, cell * 0.24f, if (on) ground else tone.ink, align = TextAlign.Center, least = 0.45f) }
+    }
+}
+
+/** 枠ごとの、いま切り替えている駅。しばらくたつと、選んである駅に戻る。画面が切り替わっても覚えておく。 */
+internal object Detours {
+    private class Detour(val home: String, val to: String, val since: Instant)
+
+    private val all = mutableStateMapOf<String, Detour>()
+    val HOLD: Duration = Duration.ofMinutes(10)
+
+    fun of(item: String, home: StationPick, near: List<NearStation>, now: Instant): StationPick {
+        val d = all[item]?.takeIf { it.home == home.id && now < it.since + HOLD } ?: return home
+        return near.firstOrNull { it.pick.id == d.to }?.pick ?: home
+    }
+
+    fun go(item: String, home: StationPick, to: StationPick, now: Instant) {
+        if (to.id == home.id) all.remove(item) else all[item] = Detour(home.id, to.id, now)
+    }
+}
+
+/** [home] は、枠に選んである駅。のりばの番号は、その駅のものとして入れてある。 */
+@Composable
+private fun ItemScope.Station(pick: StationPick, home: StationPick, least: Int, content: @Composable ItemScope.(Board) -> Unit) {
     val feed = data.stations.tables[pick.id]
     val tables = feed?.value
-    if (tables == null) return@OnPanel Waiting(pick, feed?.error ?: "時刻表を読み込んでいます")
+    if (tables == null) return Waiting(pick, feed?.error ?: "時刻表を読み込んでいます")
     val all = tables.directions
     val directions = all.filter { it == item.options[StationOptions.DIRECTION] }.ifEmpty { all }
     val now = data.now.withZoneSameInstant(StationFeeds.TOKYO)
@@ -95,7 +150,7 @@ private fun ItemScope.Signs(least: Int, content: @Composable ItemScope.(Board) -
         val own = directions.size == 1
         Board(
             pick, tables, d, sign, option(StationOptions.TOWARD).takeIf { own && it.isNotBlank() } ?: tables.toward(d),
-            option(StationOptions.PLATFORM).takeIf { own && it.isNotBlank() } ?: known.orEmpty(),
+            option(StationOptions.PLATFORM).takeIf { own && pick.id == home.id && it.isNotBlank() } ?: known.orEmpty(),
             data.trains.lines[pick.line.id]?.value.takeIf { data.trainWords(listOf(pick.line)).single().trouble },
         )
     }
@@ -286,30 +341,47 @@ private fun ItemScope.ApproachMap(b: Board, height: Dp) {
                 Alignment.Center,
             ) { Words(if (mine) "当駅" else s.name, tall * 0.62f, if (mine) { if (look.mono) ground else Color.White } else ink, align = TextAlign.Center, least = 0.35f) }
         }
-        for (t in approach.trains) Running(t, x(t.position), level, tall, height)
+        // 平和島での追い越しのように、同じ駅に2本いるときは、重ねずに横へ並べる。
+        val wide = minOf(height * 0.72f, each * 0.62f)
+        val apart = wide * 1.06f
+        val trains = approach.trains.sortedWith(compareBy({ it.position }, { it.skips == null }))
+        val places = trains.groupBy { it.position }.flatMap { (at, same) -> same.indices.map { x(at) + apart * (it - (same.size - 1) / 2f) } }.toMutableList()
+        for (i in 1 until places.size) places[i] = maxOf(places[i], places[i - 1] + apart)
+        for (i in places.indices.reversed()) places[i] = minOf(places[i], if (i == places.lastIndex) maxWidth - wide / 2 else places[i + 1] - apart)
+        val noted = trains.indices.filter { trains[it].skips != null || trains[it].delay > 0 }
+        trains.forEachIndexed { i, t ->
+            val room = noted.filter { it != i }.minOfOrNull { maxOf(places[it] - places[i], places[i] - places[it]) } ?: (each * 1.2f)
+            Running(t, x(t.position), places[i], wide, level, tall, height, label = minOf(room * 0.94f, each * 1.2f), word = b.passing)
+        }
     }
 }
 
 @Composable
-private fun ItemScope.Running(t: Approach.Mark, x: Dp, level: Dp, tall: Dp, height: Dp) {
+private fun ItemScope.Running(t: Approach.Mark, at: Dp, x: Dp, wide: Dp, level: Dp, tall: Dp, height: Dp, label: Dp, word: String) {
     val between = t.position % 1f != 0f
-    val wide = height * 0.72f
-    val high = height * 0.24f
-    val color = if (t.delay > 0) alert else tone.ink
+    val high = wide / 3
+    val skips = t.skips != null
+    val color = if (skips) tone.muted.copy(alpha = 0.5f) else if (t.delay > 0) alert else tone.ink
     Box(
         Modifier.offset(x - wide / 2, level - tall / 2 - high - height * 0.05f).size(wide, high).drawBehind {
             val w = size.width
             val h = size.height
             for (car in 0..1) {
                 val left = car * w * 0.51f
+                if (skips && look.mono) {
+                    // 2色だけのテーマでは、薄い色を使わずに輪郭だけで描く。
+                    drawRoundRect(tone.ink, Offset(left + h * 0.05f, h * 0.05f), Size(w * 0.49f - h * 0.1f, h * 0.74f), CornerRadius(h * 0.14f), style = Stroke(h * 0.09f))
+                    continue
+                }
                 drawRoundRect(color, Offset(left, 0f), Size(w * 0.49f, h * 0.84f), CornerRadius(h * 0.16f))
                 for (n in 0..2) drawRect(ground, Offset(left + w * (0.06f + n * 0.14f), h * 0.18f), Size(w * 0.09f, h * 0.28f))
                 for (wheel in listOf(0.12f, 0.37f)) drawCircle(color, h * 0.13f, Offset(left + w * wheel, h * 0.87f))
             }
         },
     )
-    if (between) Box(Modifier.offset(x - height * 0.045f, level - height * 0.045f).size(height * 0.09f).background(if (look.mono) tone.ink else Color(0xFFE5525C), RoundedCornerShape(50)))
-    if (t.delay > 0) Box(Modifier.offset(x - wide * 0.9f, 0.dp).width(wide * 1.8f), Alignment.Center) { Words("約${t.delay}分遅れ", height * 0.2f, alert, align = TextAlign.Center) }
+    if (between) Box(Modifier.offset(at - height * 0.045f, level - height * 0.045f).size(height * 0.09f).background(if (look.mono) tone.ink else Color(0xFFE5525C), RoundedCornerShape(50)))
+    val note = if (skips) "${t.skips} $word" else if (t.delay > 0) "約${t.delay}分遅れ" else return
+    Box(Modifier.offset(x - label / 2, 0.dp).width(label), Alignment.Center) { Words(note, height * 0.2f, if (skips) tone.muted else alert, align = TextAlign.Center, least = 0.4f) }
 }
 
 /** コンコースの発車時刻の一覧。 */
