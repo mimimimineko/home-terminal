@@ -23,14 +23,13 @@ internal object SampleStations {
     )
     private fun at(id: String) = order.first { it.id.endsWith(".$id") }
 
-    enum class Scene { ONTIME, COMING, LATE, PLANNED }
+    enum class Scene { ONTIME, LATE, PLANNED }
 
     fun state(now: ZonedDateTime, scene: Scene = Scene.ONTIME): StationState {
         val minute = now.hour * 60 + now.minute
         val read = now.minusMinutes(1).toInstant()
         // 次の電車まで何分か。遅れている見本では、予定の時刻を過ぎている。
         val first = minute + when (scene) {
-            Scene.COMING -> 1
             Scene.LATE -> -1
             else -> 4
         }
@@ -45,7 +44,6 @@ internal object SampleStations {
         }
         fun train(direction: String, m: Int, from: StationName, to: StationName?, delay: Int = 0) = TrainSpot("$direction-$m", direction, from.id, to?.id, delay * 60, 10, read, null)
         val south = when (scene) {
-            Scene.COMING -> listOf(train(SOUTH, first, at("Oimachi"), omori), train(SOUTH, first + 6, at("Shinagawa"), null))
             Scene.LATE -> listOf(train(SOUTH, first, at("Shinagawa"), at("Oimachi"), 4), train(SOUTH, first + 6, at("TakanawaGateway"), null, 2))
             else -> listOf(train(SOUTH, first, at("Oimachi"), null), train(SOUTH, first + 6, at("TakanawaGateway"), at("Shinagawa")))
         }

@@ -543,10 +543,10 @@ class ScreenshotTest {
     }
 
     @Test fun stationOnTime() = signs("station-ontime", SampleStations.Scene.ONTIME)
-    @Test fun stationComing() = signs("station-coming", SampleStations.Scene.COMING, NatureTheme)
+    @Test fun stationNature() = signs("station-nature", SampleStations.Scene.ONTIME, NatureTheme)
     @Test fun stationLate() = signs("station-late", SampleStations.Scene.LATE)
     @Test fun stationClear() = signs("station-clear", SampleStations.Scene.LATE, NatureTheme, Item.TONE_CLEAR)
-    @Test fun stationWhite() = signs("station-white", SampleStations.Scene.COMING, Themes.of("white"))
+    @Test fun stationWhite() = signs("station-white", SampleStations.Scene.ONTIME, Themes.of("white"))
     @Test fun stationPlanned() = signs("station-planned", SampleStations.Scene.PLANNED, Themes.of("black"))
 
     /** 止まっているとき、終電のあと、トークンを入れていないとき。 */
@@ -574,7 +574,7 @@ class ScreenshotTest {
     /** 大きな枠では、両方の方面を上下に並べる。 */
     @Test
     fun stationBoth() {
-        val data = Samples.data(at(8, 43), Sky.SUNNY).let { it.copy(stations = SampleStations.state(it.now, SampleStations.Scene.COMING)) }
+        val data = Samples.data(at(8, 43), Sky.SUNNY).let { it.copy(stations = SampleStations.state(it.now, SampleStations.Scene.ONTIME)) }
         val items = listOf(Item("a", "station", 0, 0, 7, 8, "approach"), Item("b", "station", 7, 0, 5, 8, "led"))
         shoot("station-both", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, data), data) }
     }

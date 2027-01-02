@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -128,17 +127,13 @@ private fun ItemScope.source(b: Board): String =
 
 private fun clock(at: Instant) = at.atZone(StationFeeds.TOKYO).let { "%d:%02d".format(it.hour, it.minute) }
 
-/** 1行だけ出す知らせ。大事なものを先に。止まっていることは、電車が近くにいるように見えても伝える。 */
+/** 1行だけ出す知らせ。大事なものを先に。ホームではなく家で見るので、「電車がまいります」のような案内は出さない。 */
 private fun message(b: Board): String? = when {
     b.level == TrainLevel.STOP -> b.words
     b.sign.over -> "終電のあとです。次は始発の時刻です"
-    b.sign.coming -> COMING
-    b.sign.here -> "電車がこの駅にいます"
     b.level == TrainLevel.DELAY -> b.words
     else -> null
 }
-
-private const val COMING = "電車がまいります"
 
 /** 遅れは、実際の動きが分かる列車だけに出す。 */
 private fun state(row: SignRow): String = when {
@@ -204,30 +199,16 @@ private fun RowScope.Extra(scope: ItemScope, row: SignRow, size: Dp) = with(scop
     }
 }
 
-/** 大事な知らせの行。「電車がまいります」は、両側に電車の絵を添える。 */
+/** 大事な知らせの行。 */
 @Composable
-private fun ItemScope.MessageRow(text: String, height: Dp) = Row(Modifier.fillMaxWidth().height(height), Arrangement.spacedBy(height * 0.5f, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-    val coming = text == COMING
-    if (coming) TrainMark(alert, ground, height * 0.72f)
-    Words(text, height * 0.56f, alert, align = TextAlign.Center, least = 0.45f, modifier = if (coming) Modifier else Modifier.weight(1f))
-    if (coming) TrainMark(alert, ground, height * 0.72f)
+private fun ItemScope.MessageRow(text: String, height: Dp) = Box(Modifier.fillMaxWidth().height(height), Alignment.Center) {
+    Words(text, height * 0.56f, alert, align = TextAlign.Center, least = 0.45f, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
 private fun ItemScope.Source(b: Board, height: Dp) = Box(Modifier.fillMaxWidth().height(height), Alignment.CenterEnd) {
     Words(source(b), height * 0.66f, tone.muted, bold = false, align = TextAlign.End, modifier = Modifier.fillMaxWidth())
 }
-
-/** 正面から見た電車の絵。 */
-@Composable
-private fun TrainMark(color: Color, ground: Color, height: Dp) = Box(Modifier.size(height * 0.72f, height).drawBehind {
-    val w = size.width
-    val h = size.height
-    for (side in listOf(-1f, 1f)) drawLine(color, Offset(w / 2 + side * w * 0.2f, h * 0.8f), Offset(w / 2 + side * w * 0.42f, h * 0.97f), h * 0.07f, StrokeCap.Round)
-    drawRoundRect(color, Offset(w * 0.1f, h * 0.03f), Size(w * 0.8f, h * 0.77f), CornerRadius(w * 0.16f))
-    drawRoundRect(ground, Offset(w * 0.2f, h * 0.2f), Size(w * 0.6f, h * 0.26f), CornerRadius(w * 0.05f))
-    for (side in listOf(-1f, 1f)) drawCircle(ground, w * 0.07f, Offset(w / 2 + side * w * 0.2f, h * 0.63f))
-})
 
 /** のりばの番号。データにない会社が多いので、そのときは本人が入れた番号だけを出す。 */
 @Composable
