@@ -26,7 +26,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mimimimineko.luma.LumaApp
 import io.github.mimimimineko.luma.model.PhoneSettings
-import io.github.mimimimineko.luma.model.PhoneSign
+import io.github.mimimimineko.luma.model.CornerSign
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.nextWords
 import kotlin.math.roundToInt
@@ -81,7 +81,7 @@ fun PhoneSection(app: LumaApp, phone: PhoneSettings, data: BoardData) {
     }
     Choice("鳴る前に少しずつ明るくする", listOf(0 to "しない", 5 to "5分前", 10 to "10分前", 20 to "20分前", 30 to "30分前"), phone.dawnMinutes) { v -> change { it.copy(dawnMinutes = v) } }
     Toggle("止めたあとに「おはようございます」と今日の天気を出す", phone.greeting) { v -> change { it.copy(greeting = v) } }
-    Choice("つながりを画面の端に出す", PhoneSign.entries.map { it to it.label }, phone.sign) { v -> change { it.copy(sign = v) } }
+    Choice("つながりを画面の端に出す", CornerSign.entries.map { it to it.label }, phone.sign) { v -> change { it.copy(sign = v) } }
     ComeForward()
     }
 }

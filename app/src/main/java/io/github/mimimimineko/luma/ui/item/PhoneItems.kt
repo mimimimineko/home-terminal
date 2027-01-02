@@ -1,25 +1,8 @@
 package io.github.mimimimineko.luma.ui.item
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.link.PhoneWords
-import io.github.mimimimineko.luma.model.PhoneSign
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -49,31 +32,4 @@ fun ItemScope.PhoneNext() {
 fun ItemScope.PhoneLinkOnly() {
     val p = data.phone ?: return Notice("スマホの目覚まし", "設定でつなげます")
     Titled("スマホ") { Big(p.short, Modifier.weight(1f), numbers = false, max = cell * 0.7f) }
-}
-
-val BoardData.phoneBadge: Boolean
-    get() = phone != null && when (settings.phone.sign) {
-        PhoneSign.ALWAYS -> true
-        PhoneSign.TROUBLE -> phone.trouble
-        PhoneSign.NEVER -> false
-    }
-
-/** [PhoneBadge] が項目に重ならないよう、画面の下に空けておく高さ。 */
-val PHONE_BADGE_SPACE = 24.dp
-
-/** 画面の端に出す、つながりの印。どの配置でも見えるように、項目とは別に出す。 */
-@Composable
-fun PhoneBadge(data: BoardData, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val p = data.phone?.takeIf { data.phoneBadge } ?: return
-    // 色だけに頼らず、ことばでも伝える。
-    val light = if (p.trouble) Color(0xFFFF8A4C) else if (p.short == "接続中") Color(0xFF6FD08C) else Color(0xFFE2D38A)
-    Box(modifier.clickable(onClickLabel = "スマホとのつながりを開く", onClick = onClick).padding(4.dp), Alignment.Center) {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Color(0xA6101C20)).padding(horizontal = 12.dp).heightIn(min = 28.dp),
-            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(9.dp).background(light, CircleShape))
-            Text("スマホ ${p.short}" + if (p.trouble) "" else "　⏰ ${data.nextWords(p)}", color = Color.White, style = MaterialTheme.typography.labelLarge)
-        }
-    }
 }
