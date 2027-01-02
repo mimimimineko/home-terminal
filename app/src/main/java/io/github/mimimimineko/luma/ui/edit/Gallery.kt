@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,18 +66,23 @@ internal fun Gallery(state: EditorState, wide: Boolean, use: GalleryUse, onClose
                     onClose()
                 }) { Text("いまの画面を写して") }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                Chip("すべて", group == null) { group = null }
-                for (g in Templates.groups) Chip(g, g == group) { group = g }
+            val chips = @Composable {
+                Chip("すべて ${Templates.all.size}", group == null) { group = null }
+                for (g in Templates.groups) Chip("$g ${Templates.all.count { it.group == g }}", g == group) { group = g }
             }
-            val all = Templates.all.filter { group == null || it.group == group }
+            if (wide) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { chips() }
+            else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { chips() }
+            val shown = Templates.groups.filter { group == null || it == group }
             LazyVerticalGrid(GridCells.Adaptive(if (wide) 260.dp else 160.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // 何枚かの組は、並べて見せるために1段を使う。
-                items(all, { it.name }, { GridItemSpan(if (it.screens.size > 1) maxLineSpan else 1) }) { t ->
-                    MiniCard(t.name, false, { open = t }, note = t.note) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (i in t.screens.indices) TemplatePicture(t, i, theme, Modifier.weight(1f))
-                            if (wide) repeat((4 - t.screens.size).takeIf { t.screens.size > 1 } ?: 0) { Row(Modifier.weight(1f)) {} }
+                for (g in shown) {
+                    if (shown.size > 1) item("group-$g", { GridItemSpan(maxLineSpan) }) { Text(g, style = MaterialTheme.typography.titleMedium) }
+                    // 何枚かの組は、並べて見せるために1段を使う。
+                    items(Templates.all.filter { it.group == g }, { it.name }, { GridItemSpan(if (it.screens.size > 1) maxLineSpan else 1) }) { t ->
+                        MiniCard(t.name, false, { open = t }, note = t.note) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (i in t.screens.indices) TemplatePicture(t, i, theme, Modifier.weight(1f))
+                                if (wide) repeat((4 - t.screens.size).takeIf { t.screens.size > 1 } ?: 0) { Row(Modifier.weight(1f)) {} }
+                            }
                         }
                     }
                 }
