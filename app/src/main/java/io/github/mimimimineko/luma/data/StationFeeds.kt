@@ -29,7 +29,7 @@ class StationFeeds(private val odpt: OdptStations, private val secrets: SecretSt
             }
             Poller(TABLE_INTERVAL, wake).run {
                 try {
-                    val value = odpt.tables(pick, token)
+                    val value = odpt.tables(pick, token) { it.secret?.let(secrets::token) }
                     table(pick) { it.succeeded(value, clock.instant()) }
                     true
                 } catch (e: IOException) {

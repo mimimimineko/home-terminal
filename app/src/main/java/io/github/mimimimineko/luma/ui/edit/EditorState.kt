@@ -1,5 +1,8 @@
 package io.github.mimimimineko.luma.ui.edit
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +20,12 @@ import java.util.UUID
 /** [number] は、続けて試したときに最初からやり直すための番号。 */
 data class Rehearsal(val from: Screen, val to: Screen, val number: Int)
 
+/** 一覧からつかんで運んでいる項目。[at] は、画面全体の中での指の場所。 */
+data class Carry(val item: Item, val label: String, val at: Offset)
+
+/** 一覧から項目を選ぶ目的。 */
+internal enum class Picking(val title: String) { MORE("順に見せる項目を足す"), OTHER("ほかの項目に替える") }
+
 /** 配置画面の操作。変えるたびに保存し、元に戻せるように前の状態を覚えておく。 */
 class EditorState(board: Board, sceneId: String, screenId: String, private val onChange: (Board) -> Unit) {
     var board by mutableStateOf(board)
@@ -29,9 +38,40 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
     var selectedId: String?
         get() = selection
         set(value) {
-            if (value != selection) selectedFace = 0
+            if (value != selection) {
+                selectedFace = 0
+                picking = null
+            }
             selection = value
         }
+
+    /** 枠に入れる項目を、一覧から選んでいるあいだの目的。 */
+    internal var picking by mutableStateOf<Picking?>(null)
+
+    var carry by mutableStateOf<Carry?>(null)
+
+    /** 編集中の画面が、画面全体の中のどこにあるか。運んできた項目を落とすマスを決めるのに使う。 */
+    var canvas by mutableStateOf(Rect.Zero)
+
+    /** 運んでいる項目が入る場所。画面の外にあるときは null。 */
+    val landing: Item? get() = carry?.let { c ->
+        if (!canvas.contains(c.at)) return@let null
+        val w = canvas.width / Grid.COLS
+        val h = canvas.height / Grid.ROWS
+        Grid.clamp(c.item.copy(x = ((c.at.x - canvas.left) / w - c.item.w / 2f).roundToInt(), y = ((c.at.y - canvas.top) / h - c.item.h / 2f).roundToInt()))
+    }
+
+    fun drop() {
+        val item = landing
+        carry = null
+        if (item == null) return
+        val items = Grid.put(screen.items, item)
+        arrange(items)
+        if (items != null) selectedId = item.id
+    }
+
+    fun fresh(kind: ItemKind) = ItemKinds.create(kind, newId())
+    fun fresh(frame: FrameTemplate) = frame.fill(Item(newId(), frame.faces.first().kind, 0, 0, frame.w, frame.h))
 
     /** 選んだ枠の中で、いま編集しているもの。 */
     var selectedFace by mutableStateOf(0)
@@ -137,8 +177,12 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
     /** 動かした、または大きさを変えた項目を置く。重なった項目はよける。 */
     fun put(item: Item) = arrange(Grid.put(screen.items, item))
 
-    fun add(kind: ItemKind) {
-        val item = ItemKinds.create(kind, newId())
+    fun add(kind: ItemKind) = place(fresh(kind))
+
+    /** 枠のひな形を、空いている場所に足す。 */
+    fun add(frame: FrameTemplate) = place(fresh(frame))
+
+    private fun place(item: Item) {
         val items = Grid.add(screen.items, item)
         arrange(items)
         if (items != null) selectedId = item.id
@@ -155,15 +199,6 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
         val id = selectedId ?: return
         changeScreen { s -> s.copy(items = s.items.filter { it.id != id }) }
         selectedId = null
-    }
-
-    /** 枠のひな形を、空いている場所に足す。 */
-    fun add(frame: FrameTemplate) {
-        val first = frame.faces.first()
-        val item = frame.fill(Item(newId(), first.kind, 0, 0, frame.w, frame.h))
-        val items = Grid.add(screen.items, item)
-        arrange(items)
-        if (items != null) selectedId = item.id
     }
 
     /** 選んだ枠の中身を、場所と大きさはそのままで、ひな形に替える。 */

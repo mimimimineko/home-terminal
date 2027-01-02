@@ -149,6 +149,13 @@ internal fun AboutSection() {
         }
     }) { Text("問い合わせ先を開く") }
     }
+    Fold("書体のライセンス", "SIL Open Font License 1.1") {
+        Note(
+            "表示: Barlow、Zen Kaku Gothic New、Zen Maru Gothic、Zen Old Mincho\n" +
+                "路線記号と駅番号: Hind、Mukta、League Spartan、Jost、Play、Roboto Condensed、Maven Pro、Barlow から、英大文字と数字だけを抜き出し、高さをそろえて名前を変えたもの\n" +
+                "鉄道会社の標識の書体そのものではなく、形の近い書体です。ライセンスの全文は、問い合わせ先と同じ場所の third_party/fonts にあります。",
+        )
+    }
 }
 
 private const val CONTACT = "https://github.com/mimimimineko/home-terminal/issues"

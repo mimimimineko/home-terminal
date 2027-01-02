@@ -1,5 +1,11 @@
 package io.github.mimimimineko.luma.ui.settings
 
+import io.github.mimimimineko.luma.ui.edit.ThemeCards
+import io.github.mimimimineko.luma.ui.edit.ScreenMini
+import io.github.mimimimineko.luma.model.WeatherSource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.platform.LocalConfiguration
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -60,19 +66,19 @@ import io.github.mimimimineko.luma.ui.item.trainWords
 import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.launch
 
-/** 設定のページ。したいことごとに分け、左の一覧でいまの値まで見えるようにする。 */
+/** 設定のページ。「画面」「出す情報」「知らせ」「端末」の順に分け、左の一覧でいまの値まで見えるようにする。 */
 enum class SettingsPage(val label: String, val group: String, /** 探すときの手がかり。 */ val words: List<String>) {
-    BOARD("画面と配置", "見た目", listOf("配置", "テーマ", "白黒", "自然の風景", "時間帯", "朝昼夜", "ひな形", "絵柄", "書体")),
-    EXAMPLE("表示の例", "見た目", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
-    LIGHT("明るさと消灯", "見た目", listOf("輝度", "照度センサー", "暗い", "画面を消す", "焼き付き")),
-    WEATHER("天気と地域", "出す情報", listOf("場所", "市区町村", "予報", "日の出")),
-    TRAIN("電車", "出す情報", listOf("路線", "路線記号", "札の形", "路線カラー", "トークン", "都営", "運行状況")),
-    MONITOR("サーバーの監視", "出す情報", listOf("Zabbix", "Grafana", "証明書", "グラフ", "トークン", "URL")),
+    BOARD("画面と配置", "画面", listOf("配置", "テーマ", "白黒", "自然の風景", "時間帯", "朝昼夜", "ひな形", "絵柄", "書体", "背景")),
+    LIGHT("明るさと消灯", "画面", listOf("輝度", "照度センサー", "暗い", "画面を消す", "夜")),
+    EXAMPLE("表示の例", "画面", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
+    WEATHER("天気と地域", "出す情報", listOf("場所", "市区町村", "予報", "日の出", "気象庁", "Open-Meteo", "Yahoo", "情報源", "雨")),
+    TRAIN("電車", "出す情報", listOf("路線", "路線記号", "駅番号", "札の形", "路線カラー", "トークン", "都営", "運行状況", "発車標")),
+    MONITOR("サーバーの監視", "出す情報", listOf("Zabbix", "Grafana", "証明書", "自己証明書", "グラフ", "トークン", "URL")),
     PHONE("スマホの目覚まし", "出す情報", listOf("WakeClock", "アラーム", "朝焼け", "音量", "スヌーズ")),
-    ALERT("アラートの知らせ方", "出す情報", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
-    CONNECT("接続の確認", "端末とつながり", listOf("通信", "つながらない", "更新")),
-    DEVICE("つけっぱなしの備え", "端末とつながり", listOf("再起動", "自動で開く", "許可", "電池", "充電")),
-    ABOUT("このアプリについて", "端末とつながり", listOf("版", "バージョン", "問い合わせ", "出典", "ライセンス")),
+    ALERT("アラートの知らせ方", "知らせ", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
+    CONNECT("接続の確認", "端末", listOf("通信", "つながらない", "更新")),
+    DEVICE("つけっぱなしの備え", "端末", listOf("再起動", "自動で開く", "許可", "焼き付き")),
+    ABOUT("このアプリについて", "端末", listOf("版", "バージョン", "問い合わせ", "出典", "書体", "ライセンス")),
 }
 
 /** 一覧に添える、いまの値。[trouble] なら直すところがある。 */
@@ -89,7 +95,7 @@ private fun summary(page: SettingsPage, config: LumaConfig, data: BoardData, ove
                 if (s.display.offWhenDark) "暗くなったら消灯" else if (s.display.offBySchedule) "時刻で消灯" else "消灯しない",
             ).joinToString("、"),
         )
-        SettingsPage.WEATHER -> Summary(s.place.name + if (data.weather.error != null) "、取得できません" else "", data.weather.error != null)
+        SettingsPage.WEATHER -> Summary("${s.place.name}、${s.weather.source.label}" + if (data.weather.error != null) "、取得できません" else "", data.weather.error != null)
         SettingsPage.TRAIN -> data.trainWords().let { all ->
             val late = all.count { it.trouble }
             val lost = all.count { it.headline == "不明" }
@@ -139,7 +145,16 @@ fun SettingsScreen(
                 if (found != null) {
                     for ((p, words) in found) MenuRow(p, Summary(words.filter { it != p.label }.joinToString("、").ifEmpty { summary(p, config, data, overlay, version).words }), wide && p == open) { onPage(p) }
                     if (found.isEmpty()) Text("見つかりません。ほかのことばで探してください", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-                } else for ((group, pages) in SettingsPage.entries.groupBy { it.group }) {
+                } else {
+                    val bad = SettingsPage.entries.filter { it != SettingsPage.CONNECT && summary(it, config, data, overlay, version).trouble }
+                    if (bad.isNotEmpty()) Surface({ onPage(bad.first()) }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text("直すところが${bad.size}つあります", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(bad.joinToString("、") { it.label }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                }
+                if (found == null) for ((group, pages) in SettingsPage.entries.groupBy { it.group }) {
                     Text(group, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for (p in pages) MenuRow(p, summary(p, config, data, overlay, version), wide && p == open) { onPage(p) }
                 }
@@ -205,18 +220,34 @@ private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: Boa
 
 @Composable
 private fun BoardSection(app: LumaApp, config: LumaConfig, data: BoardData, onEdit: () -> Unit) {
-    Card("配置") {
-        Note("項目を足す、動かす、大きさや見せ方を変えるのは、配置画面で行います。")
-        Button(onEdit) { Text("配置を変える") }
-    }
-    Card("時間帯") {
-        ScenePlan(config.board, config.board.sceneAt(data.now.hour * 60 + data.now.minute).id) { next ->
-            app.updateBoard { it.copy(scenes = next.scenes, allDay = next.allDay) }
+    val board = config.board
+    val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
+    val theme = Themes.of(board.theme)
+    Card {
+        BoxWithConstraints {
+            val words = @Composable {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("いまの配置" + if (board.split) "（${scene.label}）" else "", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    Note("画面は${scene.screens.size}枚です。項目を足す、動かす、大きさや見せ方を変えるのは、配置画面で行います。")
+                    Button(onEdit) { Text("配置を変える") }
+                }
+            }
+            val picture = @Composable { modifier: Modifier -> ScreenMini(scene.screens.first(), 0, theme, data, modifier) }
+            if (maxWidth > 480.dp) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                picture(Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { words() }
+            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                picture(Modifier)
+                words()
+            }
         }
     }
-    Card("見た目") {
-        Choice("テーマ", Themes.all.map { it.id to it.label }, Themes.of(config.board.theme).id) { id -> app.updateBoard { it.copy(theme = id) } }
+    Card("テーマ") {
+        ThemeCards(scene.screens.first(), 0, theme.id, data, if (LocalConfiguration.current.screenWidthDp > 700) 4 else 2) { id -> app.updateBoard { it.copy(theme = id) } }
         Choice("絵柄や書体が変わる間隔", ArtworkPace.entries.map { it to it.label }, config.settings.artwork) { v -> app.updateSettings { it.copy(artwork = v) } }
+    }
+    Card("時間帯") {
+        ScenePlan(board, scene.id) { next -> app.updateBoard { it.copy(scenes = next.scenes, allDay = next.allDay) } }
     }
 }
 
@@ -225,7 +256,8 @@ private data class Link(val label: String, val target: CheckTarget, val feeds: L
 
 /** いま使っている取得先だけを並べる。 */
 private fun links(config: LumaConfig, data: BoardData): List<Link> = buildList {
-    add(Link("天気（Open-Meteo）", CheckTarget.Weather, listOf(data.weather), SettingsPage.WEATHER))
+    add(Link(if (config.settings.weather.source == WeatherSource.JMA) "天気（気象庁とOpen-Meteo）" else "天気（Open-Meteo）", CheckTarget.Weather, listOf(data.weather), SettingsPage.WEATHER))
+    if (config.settings.weather.yahoo) add(Link("これから1時間の雨（Yahoo! JAPAN）", CheckTarget.Rain, emptyList(), SettingsPage.WEATHER))
     val lines = config.trainLines.groupBy { TrainOperator.of(it.operator)?.desk }
     for (desk in TrainDesk.entries.reversed()) lines[desk]?.let { own ->
         add(Link(if (desk == TrainDesk.OPEN) "都営の運行状況（トークンなし）" else "電車: ${desk.label}", CheckTarget.Trains(desk), own.mapNotNull { data.trains.lines[it.id] }, SettingsPage.TRAIN))

@@ -26,6 +26,7 @@ import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Server
 import io.github.mimimimineko.luma.model.Source
+import io.github.mimimimineko.luma.model.WeatherSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -76,7 +77,7 @@ class AppTest {
     fun screensAreReorderedByDraggingAndMotionsArePreviewed() {
         openControls()
         compose.onNodeWithText("配置を変える").performClick()
-        compose.onNodeWithText("画面").performClick()
+        compose.onNodeWithText("この画面").performClick()
         val order = { app.config.value!!.board.scenes.first { it.id == "day" }.screens }
         val before = order().map { it.id }
         compose.onAllNodesWithText("画面1")[0].performTouchInput {
@@ -189,6 +190,7 @@ class AppTest {
         openControls()
         compose.onNodeWithText("設定").performClick()
         page("アラートの知らせ方")
+        compose.onNodeWithText("監視: 重大").performScrollTo().performClick()
         compose.onAllNodesWithText("L字")[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.criticalSign.shape == AlertShape.FRAME }
         compose.onNodeWithText("重大で画面のふちを点滅させる").performScrollTo().performClick()
@@ -200,6 +202,40 @@ class AppTest {
         compose.onNodeWithText("確認した").performClick()
         compose.onNodeWithText("本物のアラートは、ここに名前と場所が出ます").assertDoesNotExist()
         compose.onNodeWithText("Lumaの設定").assertExists()
+    }
+
+    /** 一覧の項目を長く押してつかみ、画面の右下まで運ぶと、そこに入る。 */
+    @Test
+    fun anItemIsCarriedFromTheListToTheScreen() {
+        openControls()
+        compose.onNodeWithText("配置を変える").performClick()
+        compose.onNodeWithText("＋ 画面を足す").performClick()
+        compose.onNodeWithText("何もない画面から").performClick()
+        fun items() = app.config.value!!.board.scenes.first { it.id == "day" }.screens.flatMap { s -> s.items.filter { it.kind == "world" }.map { it } }
+        compose.onNodeWithText("世界時計").performTouchInput {
+            down(center)
+            advanceEventTime(800)
+            repeat(10) { moveBy(Offset(-40f, 10f)) }
+        }
+        compose.onRoot().captureRoboImage("build/screens/editor-carry.png")
+        compose.onAllNodesWithText("世界時計")[0].performTouchInput { up() }
+        compose.waitUntil(5_000) { items().isNotEmpty() }
+        assertTrue("${items()}", items().single().let { it.x > 0 && it.y > 0 })
+    }
+
+    /** 気象庁を選ぶと保存され、あとから戻せる。 */
+    @Test
+    fun theWeatherSourceIsChosen() {
+        openControls()
+        compose.onNodeWithText("設定").performClick()
+        page("天気と地域")
+        compose.onNodeWithText("気象庁").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.weather.source == WeatherSource.JMA }
+        compose.onRoot().captureRoboImage("build/screens/settings-weather.png")
+        compose.onNodeWithText("Yahoo!", substring = true).performScrollTo().performClick()
+        compose.onRoot().captureRoboImage("build/screens/settings-yahoo.png")
+        compose.onNodeWithText("Open-Meteo").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.settings.value.weather.source == WeatherSource.OPEN_METEO }
     }
 
     /** 左上の角を引くと、右下はそのままで左上へ広がる。 */
@@ -263,6 +299,7 @@ class AppTest {
         openControls()
         compose.onNodeWithText("設定").performClick()
         page("電車")
+        compose.onNodeWithText("チャレンジ2026のアクセストークン").performScrollTo().performClick()
         compose.onAllNodesWithText("アクセストークン")[0].performScrollTo().performTextInput("abc")
         compose.onAllNodesWithText("確かめて保存する")[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("つながりません（", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -293,14 +330,16 @@ class AppTest {
         compose.onNodeWithText("設定").performClick()
         page("電車")
         compose.onNodeWithText("知らせ方を変える").performScrollTo().performClick()
-        compose.onNodeWithText("電車: 運休・見合わせ").performScrollTo()
+        compose.onNodeWithText("電車: 運休・見合わせ").performScrollTo().performClick()
         compose.onRoot().captureRoboImage("build/screens/settings-alert-train.png")
         compose.onNodeWithText("運休・見合わせを試しに出す").performScrollTo().performClick()
         compose.onNodeWithText("見本線 運転見合わせ", substring = true).assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/screens/train-trial.png")
         compose.onNodeWithText("確認した").performClick()
+        compose.onNodeWithText("知らせる路線").performScrollTo().performClick()
         compose.onAllNodesWithText("大江戸線")[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.trainAlerts.muted == setOf("odpt.Railway:Toei.Oedo") }
+        compose.onNodeWithText("電車を知らせる時間").performScrollTo().performClick()
         compose.onNodeWithText("決めた時間だけ知らせる").performScrollTo().performClick()
         compose.waitUntil(5_000) { app.settings.value.trainAlerts.timed }
         compose.onRoot().captureRoboImage("build/screens/settings-alert-time.png")
@@ -327,8 +366,7 @@ class AppTest {
         compose.onNodeWithText("配置を変える").performClick()
         val before = app.config.value!!.board
         compose.onNodeWithText("ひな形").performClick()
-        compose.onNodeWithText("一覧から選ぶ").performClick()
-        compose.onNodeWithText("お出かけ前確認").performClick()
+        compose.onNodeWithText("お出かけ前の確認").performClick()
         compose.onNodeWithText("いまの画面と置き換える").performClick()
         compose.waitUntil(5_000) { app.config.value!!.board != before }
         compose.onNodeWithContentDescription("お出かけ前の確認").assertIsDisplayed()

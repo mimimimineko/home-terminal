@@ -1,7 +1,10 @@
 package io.github.mimimimineko.luma
 
 import io.github.mimimimineko.luma.ui.item.LineBadge
+import io.github.mimimimineko.luma.data.FarStations
 import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.StationName
+import io.github.mimimimineko.luma.ui.item.StationMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -236,7 +239,7 @@ class ScreenshotTest {
     @Test fun flowNature() = flow("nature", NatureTheme, Sky.SUNNY)
     @Test fun flowStandard() = flow("standard", StandardTheme, Sky.CLOUDY)
 
-    private val turningItems = Templates.all.first { it.name == "枠の中が入れ替わる" }.screens.single().items
+    private val turningItems = Templates.all.first { it.name == "まわりの枠が順に変わる" }.screens.single().items
 
     /** 枠の中身だけが、時間で入れ替わる。 */
     @Test
@@ -436,16 +439,35 @@ class ScreenshotTest {
     @Test
     fun lineBadges() {
         val lines = listOf(
-            "JR-East.Keiyo", "JR-East.Yamanote", "JR-East.ChuoSobuLocal", "TokyoMetro.Ginza", "Toei.Oedo", "Keikyu.Main", "Tokyu.Toyoko", "Tokyu.Setagaya", "Keio.Keio", "Seibu.Ikebukuro", "Seibu.Shinjuku", "TWR.Rinkai",
+            "JR-East.Keiyo", "JR-East.Yamanote", "JR-East.ChuoSobuLocal", "TokyoMetro.Ginza", "Toei.Oedo", "Keikyu.Main", "Tokyu.Toyoko", "Tokyu.Setagaya", "Keio.Keio", "Seibu.Ikebukuro", "Seibu.Shinjuku", "TWR.Rinkai", "Odakyu.Odawara",
         ).map { TrainLine("odpt.Railway:$it", it.substringAfter('.'), it.substringBefore('.')) }
         compose.setContent {
             Column {
                 for (ground in listOf(Color.White, Color.Black)) Column(Modifier.background(ground)) {
-                    for (shape in listOf(null) + LineShape.entries) Row { for (l in lines) LineBadge(l, shape, 72.dp, Modifier.padding(8.dp)) }
+                    for (shape in listOf(null) + LineShape.entries) Row { for (l in lines) LineBadge(l, shape, 60.dp, Modifier.padding(6.dp)) }
                 }
             }
         }
         compose.onRoot().captureRoboImage("build/screens/line-badges.png")
+    }
+
+    /** 駅番号の札。乗り入れ先の会社のものも、その会社の形と色で出る。 */
+    @Test
+    fun stationMarks() {
+        val stations = listOf(
+            "JR-East.KeihinTohokuNegishi.Omori", "JR-East.ChuoSobuLocal.Mitaka", "TokyoMetro.Yurakucho.ShinKiba", "TokyoMetro.Hanzomon.Oshiage", "Toei.Asakusa.NishiMagome", "Toei.Oedo.Hikarigaoka", "Tokyu.Toyoko.Kikuna", "Tokyu.DenEnToshi.ChuoRinkan",
+            "Keikyu.Kurihama.Misakiguchi", "Keio.Sagamihara.Hashimoto", "Seibu.Ikebukuro.Hanno", "TWR.Rinkai.ShinKiba", "Odakyu.Odawara.HonAtsugi", "Tobu.Tojo.ShinrinKoen", "Tobu.TobuSkytree.TobuDobutsuKoen", "Keisei.Main.KeiseiNarita",
+            "Hokuso.Hokuso.ImbaNihonIdai", "Shibayama.Shibayama.ShibayamaChiyoda", "SaitamaRailway.SaitamaRailway.UrawaMisono", "ToyoRapid.ToyoRapid.ToyoKatsutadai", "Sotetsu.Main.Ebina", "Minatomirai.Minatomirai.MotomachiChukagai",
+        ).map { id -> StationName("odpt.Station:$id", "", mapOf("Omori" to "JK18", "NishiMagome" to "A-01", "Hikarigaoka" to "E-38")[id.substringAfterLast('.')] ?: FarStations.of("odpt.Station:$id")!!.code) }
+        compose.setContent {
+            Column {
+                for (ground in listOf(Color.White, Color(0xFF0C0D0F))) Column(Modifier.background(ground)) {
+                    for (some in stations.chunked(11)) Row { for (s in some) Box(Modifier.padding(8.dp)) { StationMark(s.code, s.line, null, 88.dp) } }
+                    Row { for (s in stations) Box(Modifier.padding(4.dp)) { StationMark(s.code, s.line, null, 36.dp) } }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screens/station-marks.png")
     }
 
     /** スマホから届く景色を、ぜんぶ描けるか。 */
@@ -587,12 +609,19 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
-    @Test fun editorTemplates() = edit("editor-templates") { tap("ひな形") }
-    @Test fun editorGallery() = edit("editor-gallery") { tap("ひな形"); tap("一覧から選ぶ") }
-    @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); tap("一覧から選ぶ"); tap("画面が切り替わる組"); tap("朝の支度の3枚") }
-    @Test fun editorScreenTab() = edit("editor-screen") { tap("画面") }
+    @Test fun editorAdd() = edit("editor-add") { tap("電車") }
+    @Test fun editorGallery() = edit("editor-gallery") { tap("ひな形") }
+    @Test fun editorGalleryTrains() = edit("editor-gallery-trains") { tap("ひな形"); tap("電車") }
+    @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); tap("画面の組"); tap("朝の支度の3枚") }
+    @Test fun editorScreenTab() = edit("editor-screen") { tap("この画面") }
     @Test fun editorWhole() = edit("editor-whole") { tap("全体") }
-    @Test fun editorEmpty() = edit("editor-empty") { tap("＋ 画面") }
+    @Test fun editorAddScreen() = edit("editor-add-screen") { tap("＋ 画面を足す") }
+    @Test fun editorEmpty() = edit("editor-empty") { empty() }
+
+    private fun empty() {
+        tap("＋ 画面を足す")
+        tap("何もない画面から")
+    }
 
     private fun press(item: String) {
         compose.onNodeWithContentDescription(item).performClick()
@@ -603,15 +632,15 @@ class ScreenshotTest {
     }
 
     @Test fun editorExamples() = edit("editor-examples") { press("雨の予報"); tap("ことば"); tap("例を見る"); scrollTo("いま降っていて、やむとき") }
-    @Test fun editorCountdown() = edit("editor-countdown") { tap("＋ 画面"); tap("カウントダウン"); tap("給料日"); scrollTo("毎月の何日") }
+    @Test fun editorCountdown() = edit("editor-countdown") { empty(); tap("カウントダウン"); tap("給料日"); scrollTo("毎月の何日") }
     @Test fun editorTrain() = edit("edit-trains", "day-1", Samples.data(sky = Sky.SUNNY).let { d -> d.copy(trains = TrainState(mapOf(TrainLine.OPEN[0].id to late, TrainLine.OPEN[1].id to fine).mapValues { Feed(it.value.copy(at = d.now.minusMinutes(1).toInstant()), d.now.toInstant()) })) }) { press("電車の運行状況") }
-    @Test fun editorStation() = edit("editor-station") { tap("＋ 画面"); tap("駅の発車標"); scrollTo("駅を変える"); tap("駅を変える") }
-    @Test fun editorPhrase() = edit("editor-phrase") { tap("＋ 画面"); tap("文字とことば"); tap("おまかせ・長い文") }
-    @Test fun editorTurning() = edit("editor-turning") { press("いまの天気"); tap("動き"); tap("天気ひとまわり") }
+    @Test fun editorStation() = edit("editor-station") { empty(); tap("駅の発車標"); scrollTo("駅を変える"); tap("駅を変える") }
+    @Test fun editorPhrase() = edit("editor-phrase") { empty(); tap("文字とことば"); tap("おまかせ・長い文") }
+    @Test fun editorTurning() = edit("editor-turning") { press("いまの天気"); tap("順に見せる"); tap("天気ひとまわり") }
 
     @Test
     @Config(qualifiers = "w412dp-h900dp-port-xhdpi")
-    fun editorPhone() = edit("editor-phone") { tap("ひな形") }
+    fun editorPhone() = edit("editor-phone") { }
 
     @Test
     @Config(qualifiers = "w412dp-h900dp-port-xhdpi")

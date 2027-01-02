@@ -121,6 +121,18 @@ class ServerTrustTest {
         }
     }
 
+    /** つなぐ前に、証明書だけを読んで見せる。http:// と書いてあっても読める。 */
+    @Test
+    fun theCertificateCanBeReadBeforeConnecting() = runBlocking {
+        val at = "${server.hostName}:${server.port}"
+        for (text in listOf("https://$at/grafana/", "http://$at/grafana", " $at/grafana ")) {
+            val found = Http().certificate(text)
+            assertEquals(print(own), found.certificate.fingerprint)
+            assertEquals("https://$at/grafana", found.url)
+            assertTrue("端末だけでは確かめられない", !found.known)
+        }
+    }
+
     @Test
     fun redirectToHttpsIsExplained() = runBlocking {
         MockWebServer().use { plain ->

@@ -90,8 +90,8 @@ fun TrainSection(app: LumaApp, data: BoardData, onAlerts: () -> Unit) {
         } else Button({ adding = true }) { Text("＋ 路線を足す") }
     }
 
-    if (chosen.isNotEmpty()) Card("路線記号の札の形") {
-        Note("枠の「路線の目印」で「路線記号」か「バーと記号」を選ぶと、画面に札が出ます。「おまかせ」は会社ごとの形です。")
+    if (chosen.isNotEmpty()) Fold("路線記号の札の形", if (data.settings.signShapes.isEmpty()) "どの会社もおまかせ" else data.settings.signShapes.entries.joinToString("、") { (id, v) -> "${TrainOperator.of(id)?.label ?: id}は${v.label}" }) {
+        Note("書体と形は、会社ごとに駅の案内に似せてあります。枠の「路線の目印」で「路線記号」か「バーと記号」を選ぶと、画面に札が出ます。「おまかせ」は会社ごとの形です。")
         for (id in chosen.map { it.operator }.distinct()) Choice(
             TrainOperator.of(id)?.label ?: id,
             listOf<Pair<LineShape?, String>>(null to "おまかせ（${SignLook.of(id).shape.label}）") + LineShape.entries.map { it to it.label }, data.settings.signShapes[id],
@@ -104,8 +104,8 @@ fun TrainSection(app: LumaApp, data: BoardData, onAlerts: () -> Unit) {
         OutlinedButton(onAlerts) { Text("知らせ方を変える") }
     }
 
-    Card("都営のデータ") {
-        Note("トークンなしで使えます。")
+    Text("データの受け取り", Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium)
+    Fold("都営のデータ", "トークンなしで使えます") {
         CheckButton { app.data.check(CheckTarget.Trains(TrainDesk.OPEN), data.settings) }
     }
     TokenForm(
@@ -113,7 +113,7 @@ fun TrainSection(app: LumaApp, data: BoardData, onAlerts: () -> Unit) {
         "JR東日本、東急、京急、東武、西武、京王に使います。駅の発車標では、小田急と相鉄にも使います。公共交通オープンデータセンターの開発者サイトで「公共交通オープンデータチャレンジ2026」にエントリーすると受け取れます。作品を応募する人だけが使えるデータです。データの提供は2027年3月ごろまでの予定です。",
     ) { saves++ }
     TokenForm(app, TrainDesk.STANDARD, "東京メトロ、横浜市営地下鉄、りんかい線などに使います。駅の発車標では、ゆりかもめにも使います。開発者サイトに登録すると受け取れます。") { saves++ }
-    Card("データについて") {
+    Fold("データについて", "提供元、正確さ、お問い合わせ") {
         Note(
             "この運行状況と発車標は、公共交通オープンデータセンターが提供するデータを使っています。各事業者のデータをもとにしていますが、正確さや完全さは保証されません。" +
                 "表示の内容について、交通事業者へ直接問い合わせないでください。問い合わせ先は「このアプリについて」にあります。\n" +
@@ -242,8 +242,9 @@ private fun TokenForm(app: LumaApp, desk: TrainDesk, help: String, onSaved: () -
             busy = false
         }
     }
-    Card(desk.label) {
-        Note(if (saved) "保存済みです。変えるときだけ、新しいものを入れてください。" else "まだ入っていません。")
+    Fold(desk.label, if (saved) "保存済み" else "まだ入っていません") {
+        Note(help)
+        if (saved) Note("保存済みです。変えるときだけ、新しいものを入れてください。")
         OutlinedTextField(
             token, { token = it }, Modifier.fillMaxWidth(), label = { Text("アクセストークン") },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
@@ -261,6 +262,5 @@ private fun TokenForm(app: LumaApp, desk: TrainDesk, help: String, onSaved: () -
             save(token.trim())
             result = null
         }) { Text("確かめずに保存する") }
-        Note(help)
     }
 }

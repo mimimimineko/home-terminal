@@ -37,21 +37,34 @@ import io.github.mimimimineko.luma.ui.settings.Note
 import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Themes
 
+/** ひな形の一覧を開いた目的。先に出すボタンが変わる。 */
+internal enum class GalleryUse(val title: String) { ADD("画面を足す"), REPLACE("ひな形に替える") }
+
 /** 画面のひな形の一覧。いまのテーマで、見本の情報を使って先に描いておいた絵を並べる。 */
 @Composable
-internal fun Gallery(state: EditorState, wide: Boolean, start: Template?, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
+internal fun Gallery(state: EditorState, wide: Boolean, use: GalleryUse, onClose: () -> Unit) = Surface(Modifier.fillMaxSize()) {
     val theme = Themes.of(state.board.theme)
     var group by remember { mutableStateOf<String?>(null) }
-    var open by remember { mutableStateOf(start) }
+    var open by remember { mutableStateOf<Template?>(null) }
     BackHandler { if (open != null) open = null else onClose() }
     Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(open?.name ?: "画面のひな形", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            Text(open?.name ?: use.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
             if (open != null) OutlinedButton({ open = null }) { Text("一覧へ") }
             OutlinedButton(onClose) { Text("やめる") }
         }
         val chosen = open
-        if (chosen != null) Chosen(state, chosen, wide, onClose) else {
+        if (chosen != null) Chosen(state, chosen, wide, use, onClose) else {
+            if (use == GalleryUse.ADD) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({
+                    state.addScreen(copyCurrent = false)
+                    onClose()
+                }) { Text("何もない画面から") }
+                OutlinedButton({
+                    state.addScreen(copyCurrent = true)
+                    onClose()
+                }) { Text("いまの画面を写して") }
+            }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 Chip("すべて", group == null) { group = null }
                 for (g in Templates.groups) Chip(g, g == group) { group = g }
@@ -81,7 +94,7 @@ private fun Large(template: Template, page: Int, theme: LumaTheme) = Box {
 
 /** 選んだひな形を大きく見せ、どこに使うかを決める。 */
 @Composable
-private fun Chosen(state: EditorState, template: Template, wide: Boolean, onDone: () -> Unit) {
+private fun Chosen(state: EditorState, template: Template, wide: Boolean, use: GalleryUse, onDone: () -> Unit) {
     var page by remember(template) { mutableIntStateOf(0) }
     val theme = Themes.of(state.board.theme)
     val many = template.screens.size > 1
@@ -105,8 +118,11 @@ private fun Chosen(state: EditorState, template: Template, wide: Boolean, onDone
                 Button({ done { state.addTemplate(template.screens) } }, Modifier.fillMaxWidth()) { Text("いまの画面のうしろに足す") }
                 OutlinedButton({ done { state.replaceAll(template.screens) } }, Modifier.fillMaxWidth()) { Text(if (state.board.split) "「${state.scene.label}」の画面をぜんぶ入れ替える" else "いまの画面をぜんぶ入れ替える") }
             } else {
-                Button({ done { state.useTemplate(template.screens.single()) } }, Modifier.fillMaxWidth()) { Text("いまの画面と置き換える") }
-                OutlinedButton({ done { state.addTemplate(template.screens) } }, Modifier.fillMaxWidth()) { Text("新しい画面として足す") }
+                val replace = "いまの画面と置き換える" to { done { state.useTemplate(template.screens.single()) } }
+                val add = "新しい画面として足す" to { done { state.addTemplate(template.screens) } }
+                val (first, second) = if (use == GalleryUse.ADD) add to replace else replace to add
+                Button(first.second, Modifier.fillMaxWidth()) { Text(first.first) }
+                OutlinedButton(second.second, Modifier.fillMaxWidth()) { Text(second.first) }
             }
             Note("見本の情報で描いています。置くと、いまの情報に変わります。")
             Note("あとから項目ごとに直せます。「元に戻す」で、選ぶ前に戻ります。")

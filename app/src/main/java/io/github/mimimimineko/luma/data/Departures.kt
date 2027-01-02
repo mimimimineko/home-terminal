@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.absoluteValue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
@@ -39,7 +40,10 @@ object StationOptions {
     fun write(station: StationPick): String = LumaJson.encodeToString(station)
 }
 
-data class StationName(val id: String, val name: String, val code: String = "")
+data class StationName(val id: String, val name: String, val code: String = "") {
+    /** この駅がある路線。乗り入れ先の駅なら、乗った路線とは会社も色も違う。 */
+    val line: TrainLine get() = id.substringAfter(':').substringBeforeLast('.').let { TrainLine("odpt.Railway:$it", "", it.substringBefore('.')) }
+}
 
 /** 時刻表の1本。[minute] は、その日の0時からの分。夜中の0時台から2時台は前の日の続きなので、24時以降として数える。 */
 data class Departure(
@@ -88,6 +92,15 @@ data class StationTables(
         return if (along.isEmpty()) "" else along.joinToString("・") + "方面"
     }
 
+    /** 並びの端と端が同じ駅の、ぐるりと回る路線。 */
+    private val round: Boolean get() = order.size > 2 && order.first().id == order.last().id
+
+    /** 並びに2度出る駅。回る路線の端の駅は、同じ場所なので数えない。 */
+    val twice: Set<String> get() = (if (round) order.drop(1) else order).groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
+
+    /** まだこの駅に着いていない列車がいる駅。回る路線では、通り過ぎた列車も先の駅にいるように見えるので、半周だけを見る。 */
+    fun waiting(direction: String): List<StationName> = before(direction, if (round) order.size / 2 else order.size)
+
     /** この駅の手前の駅。遠い順。 */
     fun before(direction: String, count: Int): List<StationName> {
         val way = when (direction) {
@@ -95,7 +108,6 @@ data class StationTables(
             descending -> order.reversed()
             else -> return emptyList()
         }
-        val round = way.size > 2 && way.first().id == way.last().id
         val path = if (round) way.drop(1) else way
         // 2度出る駅では、手前の駅が多いほうを使う。
         val at = path.indexOfLast { it.id == station.id }
@@ -180,17 +192,26 @@ data class Sign(
             val minute = now.truncatedTo(ChronoUnit.MINUTES)
             val live = spots?.takeIf { !it.isStale(instant, SPOT_STALE) }?.value.orEmpty().filter { it.until?.isBefore(instant) != true }
             val byTrain = live.associateBy { it.train }
-            val before = tables.before(direction, tables.order.size)
-            fun rows(date: LocalDate) = tables.on(date, direction).flatMap { it.departures }.sortedBy { it.minute }.map { d ->
-                val row = SignRow(d, date, null)
-                // 同じ番号の列車が朝と晩に走ることがあるので、時刻が近いときだけ同じ列車とみなす。
-                row.copy(spot = d.train?.let(byTrain::get)?.takeIf { ChronoUnit.MINUTES.between(row.scheduled, now) in -NEAR..NEAR })
+            val ahead = (tables.waiting(direction) + tables.station).map { it.id }
+            // 大江戸線の都庁前のように、並びに2度出る駅では、止まっている列車がどちらにいるのか分からない。
+            val twice = tables.twice
+            fun coming(s: TrainSpot): Boolean {
+                val at = ahead.indexOf(s.from)
+                return at in 0 until ahead.lastIndex && if (s.to == null || s.to == s.from) s.from !in twice else ahead.lastIndexOf(s.to) > at
+            }
+            fun rows(date: LocalDate): List<SignRow> {
+                val plain = tables.on(date, direction).flatMap { it.departures }.sortedBy { it.minute }.map { SignRow(it, date, null) }
+                // 山手線では同じ番号の列車が何周もし、朝と晩に走ることもある。時刻がいちばん近い1本だけを、いまの列車とみなす。
+                fun away(row: SignRow) = ChronoUnit.MINUTES.between(row.scheduled, now).absoluteValue
+                val nearest = plain.filter { it.departure.train in byTrain && away(it) <= NEAR }.groupBy { it.departure.train }.values.mapNotNull { same -> same.minByOrNull(::away) }.toSet()
+                return plain.map { if (it in nearest) it.copy(spot = byTrain[it.departure.train]) else it }
             }
             val left = rows(today).filter { r ->
-                val from = r.spot?.from
-                // 位置が分かるなら、遅れの数字より、まだ手前にいるかどうかを信じる。
-                val waiting = from != null && (before.any { it.id == from } || from == tables.station.id && r.spot.to == null)
-                val gone = from != null && from == tables.station.id && r.spot.to != null
+                val s = r.spot
+                val here = s != null && s.from == tables.station.id
+                // 位置が分かるなら、遅れの数字より、まだ手前にいるかどうかを信じる。時刻を大きく過ぎたものは信じない。
+                val waiting = s != null && (here && s.to == null || coming(s)) && !r.expected.isBefore(minute.minusMinutes(LATE))
+                val gone = here && s.to != null
                 !gone && (waiting || !r.expected.isBefore(minute))
             }.sortedBy { it.expected }
             val shown = left.ifEmpty { rows(today.plusDays(1)) }
@@ -199,7 +220,8 @@ data class Sign(
             val path = (way + tables.station).map { it.id }
             val marks = live.filter { it.direction == direction }.mapNotNull { s ->
                 val at = path.indexOf(s.from)
-                if (at < 0 || at == path.lastIndex && s.to != null) return@mapNotNull null
+                // この駅へ向かっていない列車は、図に描かない。
+                if (at < 0 || s.to != null && s.to != s.from && path.lastIndexOf(s.to) <= at) return@mapNotNull null
                 Approach.Mark(if (s.to == null || s.to == s.from) at.toFloat() else at + 0.5f, ((s.delaySeconds ?: 0) + 30) / 60)
             }
             // 1本も届かないのは、走っていないのか、位置が出ていないのか区別できない。分からないものとして扱う。
@@ -215,6 +237,9 @@ data class Sign(
         }
 
         private const val NEAR = 180L
+
+        /** 遅れの数字が追いつかずに、予定を過ぎても手前にいる列車を待つ分。 */
+        private const val LATE = 10L
         val SPOT_STALE: java.time.Duration = java.time.Duration.ofMinutes(3)
     }
 }

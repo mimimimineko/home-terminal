@@ -1,5 +1,11 @@
 package io.github.mimimimineko.luma.ui.edit
 
+import io.github.mimimimineko.luma.ui.settings.Buttons
+import io.github.mimimimineko.luma.ui.theme.LumaTheme
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,13 +75,10 @@ import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.delay
 
 /** 何も選んでいないときの札。 */
-internal enum class BoardTab(val label: String) { ADD("足す"), TEMPLATE("ひな形"), SCREEN("画面"), WHOLE("全体") }
+internal enum class BoardTab(val label: String) { ADD("項目を足す"), SCREEN("この画面"), WHOLE("全体") }
 
 /** 枠を選んでいるときの札。 */
-private enum class ItemTab(val label: String) { CONTENT("中身"), LOOK("見た目"), MOTION("動き") }
-
-/** 一覧から項目を選ぶ目的。 */
-private enum class Picking(val title: String) { MORE("順に見せる項目を足す"), OTHER("ほかの項目に替える") }
+private enum class ItemTab(val label: String) { CONTENT("見せ方"), FRAME("枠"), TURN("順に見せる") }
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) = FilterChip(selected, onClick, { Text(label) })
@@ -94,7 +97,7 @@ private fun <T : Enum<T>> Tabs(all: List<T>, chosen: T, label: (T) -> String, on
 @Composable
 internal fun SidePanel(
     state: EditorState, data: BoardData, tab: BoardTab, onTab: (BoardTab) -> Unit, onTry: () -> Unit, finder: LineFinder,
-    onGallery: (Template?) -> Unit, onSettings: (SettingsPage) -> Unit,
+    onReplace: () -> Unit, onSettings: (SettingsPage) -> Unit,
 ) {
     val item = state.selected
     if (item != null) return ItemPanel(state, item, data, onTry, finder, onSettings)
@@ -102,11 +105,10 @@ internal fun SidePanel(
     Scrolling(tab, state.screen.id) {
         when (tab) {
             BoardTab.ADD -> {
-                Note("押すと、空いているところに入ります。画面の中の項目を押すと、中身や大きさを変えられます。")
-                Palette(state, data, state::add)
+                Note("押すと、空いているところに入ります。長く押して画面の上まで引くと、好きなところに置けます。")
+                Palette(state, data, state::add, state::add)
             }
-            BoardTab.TEMPLATE -> TemplatePanel(state, onGallery)
-            BoardTab.SCREEN -> ScreenPanel(state)
+            BoardTab.SCREEN -> ScreenPanel(state, onReplace)
             BoardTab.WHOLE -> WholePanel(state, data, onSettings)
         }
     }
@@ -120,60 +122,60 @@ private fun Scrolling(vararg keys: Any?, content: @Composable () -> Unit) = key(
 
 // ---------------- 何も選んでいないとき ----------------
 
-/** 置ける項目の一覧。分類を選ぶと、その分だけになる。 */
+/** 置ける項目の一覧。分類ごとに並べ、分類を選ぶとその分だけになる。[onFrame] があれば、順に見せる組も同じ分類の中に並べる。 */
 @Composable
-private fun Palette(state: EditorState, data: BoardData, onPick: (ItemKind) -> Unit) {
+private fun Palette(state: EditorState, data: BoardData, onPick: (ItemKind) -> Unit, onFrame: ((FrameTemplate) -> Unit)? = null) {
     var category by remember { mutableStateOf<String?>(null) }
     val theme = Themes.of(state.board.theme)
     Group("") {
         Chip("すべて", category == null) { category = null }
         for (c in ItemKinds.categories) Chip(c, c == category) { category = c }
     }
-    val kinds = ItemKinds.all.filter { category == null || it.category == category }.sortedBy { ItemKinds.categories.indexOf(it.category) }
-    val shown = rememberShown(kinds.size, category)
-    CardGrid(kinds) { i, kind, modifier ->
-        MiniCard(kind.label, false, { onPick(kind) }, modifier) {
-            if (i < shown) ItemMini(ItemKinds.create(kind, "mini"), state.screen, theme, data, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
+    val shown = rememberShown(ItemKinds.all.size, category)
+    for (c in ItemKinds.categories) if (category == null || c == category) key(c) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(c, style = MaterialTheme.typography.titleMedium)
+            val first = ItemKinds.all.indexOfFirst { it.category == c }
+            CardGrid(ItemKinds.all.filter { it.category == c }) { i, kind, modifier ->
+                MiniCard(kind.label, false, { onPick(kind) }, if (onFrame == null) modifier else modifier.carried(state, kind.label) { state.fresh(kind) }) {
+                    if (category != null || first + i < shown) ItemMini(ItemKinds.create(kind, "mini"), state.screen, theme, data, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
+                }
+            }
+            if (onFrame != null) for (frame in Templates.frames.filter { it.group == c }) FrameCard(frame, theme, Modifier.carried(state, frame.name) { state.fresh(frame) }) { onFrame(frame) }
+        }
+    }
+}
+
+/** 長く押してから引くと、一覧から画面の上まで運べる。 */
+@Composable
+private fun Modifier.carried(state: EditorState, label: String, make: () -> Item): Modifier {
+    var corner by remember { mutableStateOf(Offset.Zero) }
+    return onGloballyPositioned { corner = it.positionInRoot() }.pointerInput(label) {
+        detectDragGesturesAfterLongPress(onDragStart = { state.carry = Carry(make(), label, corner + it) }, onDragEnd = state::drop, onDragCancel = { state.carry = null }) { change, _ ->
+            change.consume()
+            state.carry = state.carry?.copy(at = corner + change.position)
         }
     }
 }
 
 private val MINI = 76.dp
 
+/** 順に見せる組の札。中で入れ替わるものを、2つまで並べて見せる。 */
 @Composable
-private fun TemplatePanel(state: EditorState, onGallery: (Template?) -> Unit) {
-    val theme = Themes.of(state.board.theme)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("画面のひな形", style = MaterialTheme.typography.titleMedium)
-        Note("1枚の画面と、順に切り替わる組があわせて${Templates.all.size}種類あります。")
-        Button({ onGallery(null) }, Modifier.fillMaxWidth()) { Text("一覧から選ぶ") }
-        val some: List<Template> = remember { Templates.groups.take(4).map { g -> Templates.all.first { it.group == g } } }
-        CardGrid(some) { _, t, modifier ->
-            MiniCard(t.name, false, { onGallery(t) }, modifier) { TemplatePicture(t, 0, theme) }
-        }
-    }
-    FrameCards("枠のひな形", "1つの枠で、いくつかの情報を順に見せます。押すと、空いているところに入ります。", state, state::add)
-}
-
-/** 枠のひな形の一覧。中で入れ替わるものを、2つまで並べて見せる。 */
-@Composable
-private fun FrameCards(title: String, note: String, state: EditorState, onPick: (FrameTemplate) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    val theme = Themes.of(state.board.theme)
-    Text(title, style = MaterialTheme.typography.titleMedium)
-    Note(note)
-    for (frame in Templates.frames) {
-        MiniCard(frame.name, false, { onPick(frame) }, Modifier.fillMaxWidth(), "${frame.note}（${stayWords(frame.turnSeconds)}ごと）") {
-            FramePictures(frame, theme, MINI, 6.dp)
-        }
-    }
-}
+private fun FrameCard(frame: FrameTemplate, theme: LumaTheme, modifier: Modifier = Modifier, onPick: () -> Unit) =
+    MiniCard(frame.name, false, onPick, modifier.fillMaxWidth(), "順に見せる組: ${frame.note}（${stayWords(frame.turnSeconds)}ごと）") { FramePictures(frame, theme, MINI, 6.dp) }
 
 @Composable
-private fun ScreenPanel(state: EditorState) {
+private fun ScreenPanel(state: EditorState, onReplace: () -> Unit) {
     val screen = state.screen
     val theme = Themes.of(state.board.theme)
     val many = state.scene.screens.size > 1
-    Text("画面${state.scene.screens.indexOf(screen) + 1}", style = MaterialTheme.typography.titleLarge)
+    Text("画面${state.scene.screens.indexOf(screen) + 1}" + if (many) "（${state.scene.screens.size}枚のうち）" else "", style = MaterialTheme.typography.titleLarge)
+    Buttons {
+        Button(onReplace) { Text("ひな形に替える") }
+        OutlinedButton({ state.addScreen(copyCurrent = true) }) { Text("複製") }
+        OutlinedButton(state::removeScreen, enabled = many) { Text("消す") }
+    }
     if (theme.grounds.isNotEmpty()) Group("背景") {
         theme.grounds.forEachIndexed { i, (name, color) -> Swatch(name, color, i == screen.ground) { state.changeScreen { it.copy(ground = i) } } }
     }
@@ -197,25 +199,16 @@ private fun ScreenPanel(state: EditorState) {
         }
         Note("下に並んだ画面を長く押して、横へ引いても変えられます。")
     }
-    Group("この画面") {
-        OutlinedButton({ state.addScreen(copyCurrent = true) }) { Text("複製") }
-        OutlinedButton(state::removeScreen, enabled = many) { Text("消す") }
-    }
 }
 
 @Composable
 private fun WholePanel(state: EditorState, data: BoardData, onSettings: (SettingsPage) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("テーマ", style = MaterialTheme.typography.titleMedium)
-        val shown = rememberShown(Themes.all.size)
-        CardGrid(Themes.all) { i, t, modifier ->
-            MiniCard(t.label, t.id == Themes.of(state.board.theme).id, { state.change(state.board.copy(theme = t.id)) }, modifier) {
-                if (i < shown) ScreenMini(state.screen, state.scene.screens.indexOf(state.screen), t, data) else Box(Modifier.height(MINI))
-            }
-        }
+        ThemeCards(state.screen, state.scene.screens.indexOf(state.screen), Themes.of(state.board.theme).id, data) { state.change(state.board.copy(theme = it)) }
     }
     ScenePlan(state.board, state.sceneId, state::change)
-    OutlinedButton({ onSettings(SettingsPage.BOARD) }) { Text("ほかの設定を開く") }
+    OutlinedButton({ onSettings(SettingsPage.BOARD) }) { Text("設定を開く") }
 }
 
 // ---------------- 枠を選んでいるとき ----------------
@@ -226,41 +219,37 @@ private fun ItemPanel(state: EditorState, item: Item, data: BoardData, onTry: ()
     val face = item.faces[at]
     val kind = ItemKinds.of(face.kind)
     var tab by remember { mutableStateOf(ItemTab.CONTENT) }
-    var picking by remember(item.id) { mutableStateOf<Picking?>(null) }
-    val goal = picking
+    val goal = state.picking
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        Text(goal?.title ?: kind?.label ?: face.kind, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        if (goal != null) TextButton({ picking = null }) { Text("やめる") } else {
-            TextButton(state::duplicate) { Text("複製") }
-            TextButton(state::remove) { Text(if (item.more.isEmpty()) "外す" else "枠ごと外す") }
-            TextButton({ state.selectedId = null }) { Text("閉じる") }
-        }
+        Text(goal?.title ?: kind?.label ?: face.kind, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
+        if (goal != null) TextButton({ state.picking = null }) { Text("やめる") } else OutlinedButton({ state.selectedId = null }) { Text("閉じる") }
     }
     if (goal != null) return Scrolling(goal) {
-        Palette(state, data) { picked ->
+        Palette(state, data, { picked ->
             if (goal == Picking.MORE) state.addFace(picked) else state.changeFace { Face(picked.id, picked.views.first().id) }
-            picking = null
-        }
+            state.picking = null
+        })
     }
-    // 1つの枠に何を入れているかが先に決まらないと、下の設定がどれのことか分からない。
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        if (item.more.isNotEmpty()) item.faces.forEachIndexed { i, f -> Chip("${i + 1} ${ItemKinds.of(f.kind)?.label ?: f.kind}", i == at) { state.selectedFace = i } }
-        OutlinedButton({ picking = Picking.MORE }) { Text("＋ 順に見せる") }
+    // いくつか入っている枠では、どれを直しているかが先に決まらないと、下の設定がどれのことか分からない。
+    if (item.more.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        item.faces.forEachIndexed { i, f -> Chip("${i + 1} ${ItemKinds.of(f.kind)?.label ?: f.kind}", i == at) { state.selectedFace = i } }
     }
     Tabs(ItemTab.entries, tab, { it.label }) { tab = it }
     Scrolling(item.id, at, tab) {
         when (tab) {
-            ItemTab.CONTENT -> {
-                if (kind != null) Content(state, item, at, kind, data, finder, onSettings) else Note("この版では出せない項目です。")
-                Group("") {
-                    OutlinedButton({ picking = Picking.OTHER }) { Text("ほかの項目に替える") }
-                    if (item.more.isNotEmpty()) OutlinedButton(state::removeFace) { Text("この項目を枠から外す") }
-                }
-            }
-            ItemTab.LOOK -> Looks(state, item, data)
-            ItemTab.MOTION -> Turning(state, item, at, data, onTry)
+            ItemTab.CONTENT -> if (kind != null) Content(state, item, at, kind, data, finder, onSettings) else Note("この版では出せない項目です。")
+            ItemTab.FRAME -> Looks(state, item, data)
+            ItemTab.TURN -> Turning(state, item, at, onTry)
         }
     }
+}
+
+/** 選んだ枠そのものへの操作。広い画面では枠のそばに、狭い画面では設定の中に出す。 */
+@Composable
+internal fun ItemActions(state: EditorState, item: Item, button: @Composable (label: String, onClick: () -> Unit) -> Unit) {
+    button("項目を替える") { state.picking = Picking.OTHER }
+    button("複製", state::duplicate)
+    button(if (item.more.isEmpty()) "外す" else "枠ごと外す", state::remove)
 }
 
 @Composable
@@ -359,19 +348,23 @@ private fun Looks(state: EditorState, item: Item, data: BoardData) {
             }
         }
     }
+    val watched = item.faces.mapNotNull { ItemKinds.of(it.kind) }.filter { it.notable != null }.distinctBy { it.id }
+    if (watched.isNotEmpty()) Column {
+        Group("いつ出すか") { for (c in ShowWhen.entries) Chip(c.label, c == item.showWhen) { state.changeSelected { it.copy(showWhen = c) } } }
+        for (k in watched) Note((if (watched.size > 1) "${k.label}: " else "「${ShowWhen.NOTABLE.label}」なら、") + k.notableWhen + "。")
+    }
+    Group("この枠を") { ItemActions(state, item) { label, onClick -> OutlinedButton(onClick) { Text(label) } } }
 }
 
 @Composable
-private fun Turning(state: EditorState, item: Item, at: Int, data: BoardData, onTry: () -> Unit) {
-    val watched = item.faces.mapNotNull { ItemKinds.of(it.kind) }.filter { it.notable != null }.distinctBy { it.id }
-    if (watched.isNotEmpty()) Column {
-        Group("出す条件") { for (c in ShowWhen.entries) Chip(c.label, c == item.showWhen) { state.changeSelected { it.copy(showWhen = c) } } }
-        for (k in watched) Note((if (watched.size > 1) "${k.label}: " else "「${ShowWhen.NOTABLE.label}」なら、") + k.notableWhen + "。")
-    }
+private fun Turning(state: EditorState, item: Item, at: Int, onTry: () -> Unit) {
+    Note(if (item.more.isEmpty()) "1つの枠で、いくつかの情報を順に見せられます。" else "${item.faces.size}つの項目を順に見せています。上の札で選んだものを、並べかえたり外したりできます。")
+    Button({ state.picking = Picking.MORE }) { Text("＋ 項目を足す") }
     if (item.more.isNotEmpty()) {
-        Group("順番") {
-            OutlinedButton({ state.moveFace(-1) }, enabled = at > 0) { Text("${at + 1}番目を前へ") }
+        Group("${at + 1}番目の「${ItemKinds.of(item.faces[at].kind)?.label ?: item.faces[at].kind}」") {
+            OutlinedButton({ state.moveFace(-1) }, enabled = at > 0) { Text("前へ") }
             OutlinedButton({ state.moveFace(1) }, enabled = at < item.faces.lastIndex) { Text("うしろへ") }
+            OutlinedButton(state::removeFace) { Text("枠から外す") }
         }
         Group("入れ替わる間隔") {
             for (seconds in turns(item.turnSeconds)) Chip(stayWords(seconds), seconds == item.turnSeconds) { state.changeSelected { it.copy(turnSeconds = seconds) } }
@@ -385,7 +378,13 @@ private fun Turning(state: EditorState, item: Item, at: Int, data: BoardData, on
             for (m in Motions.forTile) Chip(m.label, m.id == item.turnMotion) { choose(m.id) }
         }
     }
-    FrameCards("枠のひな形を入れる", "場所と大きさはそのままで、この枠の中身を、順に見せる組に替えます。", state, state::fill)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("できあいの組に替える", style = MaterialTheme.typography.titleMedium)
+        Note("場所と大きさはそのままで、中身だけが替わります。")
+        // いまの項目と同じ分類の組を先に出す。
+        val own = ItemKinds.of(item.kind)?.category
+        for (frame in Templates.frames.sortedByDescending { it.group == own }) FrameCard(frame, Themes.of(state.board.theme)) { state.fill(frame) }
+    }
 }
 
 @Composable

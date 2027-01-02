@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,28 @@ class Http(
     /** 本人が信頼した証明書(SHA-256、なければ空)も通す接続。1つのサーバーだけに使う。 */
     fun trusting(fingerprint: String): Http = ServerTrust(fingerprint).let { Http(it.install(client), it) }
 
+    /**
+     * サーバーの証明書だけを読む。トークンは送らない。[text] が http:// や書きかけでも、https:// で試す。
+     * 証明書があれば、それを信頼していなくても読める。
+     */
+    suspend fun certificate(text: String): FoundCertificate {
+        val url = baseUrl(if ("://" in text) text.trim().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://") else "https://${text.trim()}")
+        val reader = ServerTrust("").let { it to it.install(client) }
+        return runInterruptible(Dispatchers.IO) {
+            try {
+                reader.second.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                    val first = response.handshake?.peerCertificates?.firstOrNull() as? X509Certificate ?: throw SourceException("証明書を読めませんでした")
+                    FoundCertificate(ServerCertificate.of(first), url.toString().trimEnd('/'), known = true)
+                }
+            } catch (e: SourceException) {
+                throw e
+            } catch (e: IOException) {
+                val refused = reader.first.rejected ?: throw SourceException(if (e.refusedByTls()) "このURLは https:// ではつながりません。証明書はありません" else "サーバーにつながりません", e)
+                FoundCertificate(refused, url.toString().trimEnd('/'), known = false)
+            }
+        }
+    }
+
     suspend fun get(url: HttpUrl, token: String? = null): String =
         send(Request.Builder().url(url).bearer(token).build())
 
@@ -57,6 +80,7 @@ class Http(
                         when (response.code) {
                             in 300..399 -> "別のURLへ転送されました。https:// で始まるURLを試してください（${response.code}）"
                             401, 403 -> "トークンが正しくないか、権限が足りません（${response.code}）"
+                            400 -> if (response.request.url.isHttps) "サーバーがエラーを返しました（400）" else "サーバーがエラーを返しました（400）。https:// で始まるURLかもしれません"
                             404 -> "URLが違うようです（404）"
                             429 -> "アクセスが多すぎて断られました（429）"
                             else -> "サーバーがエラーを返しました（${response.code}）"

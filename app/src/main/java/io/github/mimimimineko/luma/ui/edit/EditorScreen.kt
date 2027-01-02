@@ -1,5 +1,15 @@
 package io.github.mimimimineko.luma.ui.edit
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.Canvas as Drawing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,7 +99,7 @@ internal val accent = Color(0xFF1A659C)
 
 /**
  * 配置画面。左に実物どおりの画面と、切り替わる順の画面一覧。右に、いま選んでいるものの設定。
- * 何も選んでいなければ「足す」「ひな形」「画面」「全体」、枠を選ぶと「中身」「見た目」「動き」になる。
+ * 何も選んでいなければ「項目を足す」「この画面」「全体」、枠を選ぶと「見せ方」「枠」「順に見せる」になる。
  */
 @Composable
 fun EditorScreen(
@@ -105,12 +115,7 @@ fun EditorScreen(
 ) {
     val change by rememberUpdatedState(onChange)
     val state = remember { EditorState(board, sceneId, screenId) { change(it) } }
-    var gallery by remember { mutableStateOf(false) }
-    var start by remember { mutableStateOf<Template?>(null) }
-    val toGallery = { template: Template? ->
-        start = template
-        gallery = true
-    }
+    var gallery by remember { mutableStateOf<GalleryUse?>(null) }
     var tab by remember { mutableStateOf(BoardTab.ADD) }
     val scope = rememberCoroutineScope()
     // 枠の中身が入れ替わる動きの試し見。次の項目へ移り、少しして戻る。
@@ -142,30 +147,31 @@ fun EditorScreen(
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val wide = maxWidth > 700.dp
                     val side = if (maxWidth > 1100.dp) 380.dp else 320.dp
-                    if (gallery) Gallery(state, wide, start) { gallery = false } else Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
-                        TopBar(state, wide, onClose)
+                    gallery?.let { use -> Gallery(state, wide, use) { gallery = null } } ?: Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
+                        TopBar(state, wide, { gallery = GalleryUse.REPLACE }, onClose)
                         if (wide) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
                             Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(10.dp)) {
                                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                                     val width = minOf(maxWidth, maxHeight * ratio)
-                                    CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.size(width, width / ratio), { toGallery(null) }, toAdd) }
+                                    CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.size(width, width / ratio), { gallery = GalleryUse.REPLACE }, toAdd) }
                                 }
                                 Message(state)
-                                Filmstrip(state, data, 128.dp)
+                                Filmstrip(state, data, 128.dp) { gallery = GalleryUse.ADD }
                             }
                             Column(Modifier.width(side).fillMaxHeight(), Arrangement.spacedBy(10.dp)) {
-                                SidePanel(state, data, tab, { tab = it }, tryTurn, finder, toGallery, open)
+                                SidePanel(state, data, tab, { tab = it }, tryTurn, finder, { gallery = GalleryUse.REPLACE }, open)
                             }
                         } else {
-                            CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.fillMaxWidth().aspectRatio(ratio), { toGallery(null) }, toAdd) }
+                            CompositionLocalProvider(LocalStill provides true) { Canvas(state, data, peek, Modifier.fillMaxWidth().aspectRatio(ratio), { gallery = GalleryUse.REPLACE }, toAdd) }
                             Message(state)
-                            Filmstrip(state, data, 84.dp)
+                            Filmstrip(state, data, 84.dp) { gallery = GalleryUse.ADD }
                             Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
-                                SidePanel(state, data, tab, { tab = it }, tryTurn, finder, toGallery, open)
+                                SidePanel(state, data, tab, { tab = it }, tryTurn, finder, { gallery = GalleryUse.REPLACE }, open)
                             }
                         }
                     }
                 }
+                Carried(state)
             }
         }
     }
@@ -173,7 +179,7 @@ fun EditorScreen(
 
 /** 上の段。時間帯で分けているときだけ、どの時間帯を直しているかを選ぶ札が出る。 */
 @Composable
-private fun TopBar(state: EditorState, wide: Boolean, onClose: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun TopBar(state: EditorState, wide: Boolean, onTemplates: () -> Unit, onClose: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     val scenes = @Composable { if (state.board.split) for (scene in state.board.scenes) Chip(scene.label, scene.id == state.sceneId) { state.openScene(scene.id) } }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         if (wide) {
@@ -181,6 +187,7 @@ private fun TopBar(state: EditorState, wide: Boolean, onClose: () -> Unit) = Col
             scenes()
         }
         Spacer(Modifier.weight(1f))
+        if (wide) OutlinedButton(onTemplates) { Text("ひな形") }
         OutlinedButton(state::undo, enabled = state.canUndo) { Text("元に戻す") }
         OutlinedButton(state::redo, enabled = state.canRedo) { Text("やり直す") }
         Button(onClose) { Text("完了") }
@@ -195,7 +202,7 @@ private fun Message(state: EditorState) {
 
 /** 切り替わる順に並べた画面の縮小見本。長く押して横へ引くと、順番が変わる。 */
 @Composable
-private fun Filmstrip(state: EditorState, data: BoardData, width: Dp) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(GAP), Alignment.CenterVertically) {
+private fun Filmstrip(state: EditorState, data: BoardData, width: Dp, onAdd: () -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(GAP), Alignment.CenterVertically) {
     val theme = Themes.of(state.board.theme)
     val colors = MaterialTheme.colorScheme
     state.scene.screens.forEachIndexed { i, s ->
@@ -212,7 +219,7 @@ private fun Filmstrip(state: EditorState, data: BoardData, width: Dp) = Row(Modi
             }
         }
     }
-    OutlinedButton({ state.addScreen(copyCurrent = false) }) { Text("＋ 画面") }
+    OutlinedButton(onAdd) { Text("＋ 画面を足す") }
 }
 
 private val GAP = 8.dp
@@ -245,7 +252,7 @@ private fun Canvas(state: EditorState, data: BoardData, peek: Int?, modifier: Mo
     val screen = state.screen
     val theme = Themes.of(state.board.theme)
     var draft by remember(screen.id) { mutableStateOf<Item?>(null) }
-    BoxWithConstraints(modifier.clip(MaterialTheme.shapes.medium)) {
+    BoxWithConstraints(modifier.onGloballyPositioned { state.canvas = it.boundsInRoot() }.clip(MaterialTheme.shapes.medium)) {
         val cellW = maxWidth / Grid.COLS
         val cellH = maxHeight / Grid.ROWS
         val index = state.scene.screens.indexOfFirst { it.id == screen.id }
@@ -256,7 +263,8 @@ private fun Canvas(state: EditorState, data: BoardData, peek: Int?, modifier: Mo
         // 項目のないところを押すと、選ぶのをやめる。
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { state.selectedId = null } })
 
-        if (draft != null) Drawing(Modifier.fillMaxSize()) {
+        val landing = state.landing
+        if (draft != null || state.carry != null) Drawing(Modifier.fillMaxSize()) {
             for (i in 1 until Grid.COLS) drawLine(accent.copy(alpha = 0.4f), Offset(size.width * i / Grid.COLS, 0f), Offset(size.width * i / Grid.COLS, size.height))
             for (i in 1 until Grid.ROWS) drawLine(accent.copy(alpha = 0.4f), Offset(0f, size.height * i / Grid.ROWS), Offset(size.width, size.height * i / Grid.ROWS))
         }
@@ -286,11 +294,13 @@ private fun Canvas(state: EditorState, data: BoardData, peek: Int?, modifier: Mo
             )
         }
 
-        draft?.let { Box(Modifier.offset(cellW * it.x, cellH * it.y).size(cellW * it.w, cellH * it.h).background(accent.copy(alpha = 0.25f)).border(3.dp, accent)) }
+        (draft ?: landing)?.let { Box(Modifier.offset(cellW * it.x, cellH * it.y).size(cellW * it.w, cellH * it.h).background(accent.copy(alpha = 0.25f)).border(3.dp, accent)) }
 
         state.selected?.let { item -> if (draft == null || draft?.id == item.id) Handles(item, cellW, cellH, { draft = it }) { draft?.let(state::put) } }
 
-        if (screen.items.isEmpty()) Surface(Modifier.align(Alignment.Center).padding(16.dp), MaterialTheme.shapes.large) {
+        if (draft == null && state.carry == null && maxWidth > 560.dp) state.selected?.let { item -> Actions(state, item, cellW, cellH) }
+
+        if (screen.items.isEmpty() && state.carry == null) Surface(Modifier.align(Alignment.Center).padding(16.dp), MaterialTheme.shapes.large) {
             Column(Modifier.padding(20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
                 Text("この画面には、まだ何もありません", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -301,6 +311,45 @@ private fun Canvas(state: EditorState, data: BoardData, peek: Int?, modifier: Mo
         }
 
         state.rehearsal?.let { key(it.number) { Stage(it, state, theme, data) } }
+    }
+}
+
+/** 選んだ枠のそばに出す操作。枠の下、上、中の順に、入るところへ出す。 */
+@Composable
+private fun BoxWithConstraintsScope.Actions(state: EditorState, item: Item, cellW: Dp, cellH: Dp) {
+    val tall = 44.dp
+    val gap = HANDLE / 2
+    val below = cellH * item.bottom + gap
+    val above = cellH * item.y - gap - tall
+    val y = if (below + tall <= maxHeight) below else if (above >= 0.dp) above else cellH * item.y + gap
+    val middle = cellW * item.x + cellW * item.w / 2
+    val room = maxWidth
+    Row(
+        Modifier.layout { measurable, limits ->
+            val bar = measurable.measure(limits.copy(minWidth = 0, minHeight = 0))
+            val x = (middle.roundToPx() - bar.width / 2).coerceIn(0, (room.roundToPx() - bar.width).coerceAtLeast(0))
+            layout(bar.width, bar.height) { bar.place(x, y.roundToPx()) }
+        }.height(tall).shadow(6.dp, CircleShape).background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ItemActions(state, item) { label, onClick -> TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary)) { Text(label) } }
+    }
+}
+
+/** 一覧からつかんだ項目。指の下に、置いたときの大きさで出す。 */
+@Composable
+private fun Carried(state: EditorState) {
+    val carry = state.carry ?: return
+    val density = LocalDensity.current
+    val w = with(density) { (state.canvas.width / Grid.COLS * carry.item.w).toDp() }
+    val h = with(density) { (state.canvas.height / Grid.ROWS * carry.item.h).toDp() }
+    var root by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.positionInRoot() }) {
+        Box(
+            Modifier.offset { IntOffset((carry.at.x - root.x - w.toPx() / 2).roundToInt(), (carry.at.y - root.y - h.toPx() / 2).roundToInt()) }.size(w, h)
+                .shadow(8.dp, MaterialTheme.shapes.medium).background(Color.White.copy(alpha = 0.92f), MaterialTheme.shapes.medium).border(2.dp, accent, MaterialTheme.shapes.medium).padding(8.dp),
+            Alignment.Center,
+        ) { Text(carry.label, style = MaterialTheme.typography.titleMedium, maxLines = 2) }
     }
 }
 

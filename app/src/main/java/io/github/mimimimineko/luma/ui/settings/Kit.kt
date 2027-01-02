@@ -1,5 +1,12 @@
 package io.github.mimimimineko.luma.ui.settings
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -37,6 +44,37 @@ internal fun Card(title: String? = null, content: @Composable () -> Unit) = Surf
     Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(10.dp)) {
         if (title != null) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         content()
+    }
+}
+
+/**
+ * たまにしか変えない設定のまとまり。閉じているときも、いまの値が [summary] に見える。
+ * [trouble] なら直すところがあるので、初めから開いておく。
+ */
+@Composable
+internal fun Fold(title: String, summary: String, trouble: Boolean = false, open: Boolean = trouble, lead: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    var shown by rememberSaveable(title) { mutableStateOf(open) }
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, Color.White) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (shown) "閉じる" else "開く", role = Role.Button) { shown = !shown }.heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 10.dp)
+                    .semantics { stateDescription = if (shown) "開いています" else "閉じています" },
+                Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+            ) {
+                lead?.invoke()
+                Column(Modifier.weight(1f)) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = if (trouble) colors.error else colors.onSurfaceVariant)
+                }
+                Canvas(Modifier.size(16.dp)) {
+                    val tip = if (shown) size.height * 0.28f else size.height * 0.72f
+                    val ends = size.height - tip
+                    for (x in listOf(0f, size.width)) drawLine(colors.onSurfaceVariant, Offset(x, ends), Offset(size.width / 2, tip), 2.5.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            if (shown) Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp), Arrangement.spacedBy(10.dp)) { content() }
+        }
     }
 }
 
