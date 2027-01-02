@@ -1,21 +1,24 @@
 package io.github.mimimimineko.luma.ui.edit
 
-import kotlin.math.roundToInt
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.FrameTemplate
 import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.item.ItemKind
 import io.github.mimimimineko.luma.ui.item.ItemKinds
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** [number] は、続けて試したときに最初からやり直すための番号。 */
 data class Rehearsal(val from: Screen, val to: Screen, val number: Int)
@@ -27,7 +30,7 @@ data class Carry(val item: Item, val label: String, val at: Offset)
 internal enum class Picking(val title: String) { MORE("順に見せる項目を足す"), OTHER("ほかの項目に替える") }
 
 /** 配置画面の操作。変えるたびに保存し、元に戻せるように前の状態を覚えておく。 */
-class EditorState(board: Board, sceneId: String, screenId: String, private val onChange: (Board) -> Unit) {
+class EditorState(board: Board, sceneId: String, screenId: String, private val lines: List<TrainLine> = emptyList(), private val metrics: List<String> = emptyList(), private val onChange: (Board) -> Unit) {
     var board by mutableStateOf(board)
         private set
     var sceneId by mutableStateOf(board.scenesInUse.let { all -> all.firstOrNull { it.id == sceneId } ?: all.first() }.id)
@@ -223,7 +226,8 @@ class EditorState(board: Board, sceneId: String, screenId: String, private val o
         openScreen(fresh.first().id)
     }
 
-    private fun Screen.fresh() = copy(id = newId(), items = items.map { it.copy(id = newId()) })
+    /** 何路線か並べるひな形には、いまの配置で使っている駅と、リストの路線を、値を並べるひな形には登録した値を入れる。 */
+    private fun Screen.fresh() = Templates.fitted(this, LumaConfig(board).stations, lines, metrics).let { s -> s.copy(id = newId(), items = s.items.map { it.copy(id = newId()) }) }
 
     private fun insert(added: List<Screen>) {
         val current = screen.id

@@ -66,6 +66,15 @@ class GridTest {
         assertTrue(Grid.reflow(List(20) { item("$it", 0, 0, 12, 4) }).size > 1)
     }
 
+    /** ひな形の一覧は名前で見分けるので、同じ名前を付けない。 */
+    @Test
+    fun templatesHaveTheirOwnNames() {
+        assertEquals(Templates.all.size, Templates.all.map { it.name }.toSet().size)
+        assertEquals(Templates.frames.size, Templates.frames.map { it.name }.toSet().size)
+        assertTrue(Templates.frames.all { it.group in ItemKinds.categories })
+        assertEquals("同じ並びのひな形", Templates.all.size, Templates.all.map { t -> t.screens.map { s -> s.items.map { it.copy(id = "") } } }.toSet().size)
+    }
+
     @Test
     fun builtInScreensAreTidyAndUseKnownItems() {
         val frames = Templates.frames.map { listOf(it.fill(Item("f", "clock", 0, 0, it.w, it.h))) }
