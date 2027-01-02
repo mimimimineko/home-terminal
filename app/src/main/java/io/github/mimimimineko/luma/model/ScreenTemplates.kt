@@ -536,7 +536,7 @@ internal object ScreenTemplates {
         ),
         one(
             "白いふちの写真", "写真を飾るように。暦とことばを添えて", "写真と動画",
-            item("photo", 0, 0, 7, 8, "paper", CLEAR), item("clock", 7, 0, 5, 3, tone = CLEAR), item("date", 7, 3, 5, 2, tone = CLEAR), item("text", 7, 5, 5, 3, "text", options = season),
+            item("photo", 0, 0, 7, 8, "paper", CLEAR), item("clock", 7, 0, 5, 3, tone = CLEAR), item("date", 7, 3, 5, 2, tone = CLEAR), item("text", 7, 5, 5, 3, "short", options = season),
             ground = 1,
         ),
         one(
