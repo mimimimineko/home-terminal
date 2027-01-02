@@ -32,6 +32,7 @@ import io.github.mimimimineko.luma.data.StationState
 import io.github.mimimimineko.luma.data.SunTimes
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.Weather
+import io.github.mimimimineko.luma.device.DeviceState
 import io.github.mimimimineko.luma.link.PhoneWords
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Settings
@@ -53,6 +54,8 @@ data class BoardData(
     /** つないだスマホ。つないでいなければ null。 */
     val phone: PhoneWords? = null,
     val stations: StationState = StationState(),
+    /** Luma を動かしている、この端末。 */
+    val device: DeviceState = DeviceState(),
     /** 写真の枠で使っている共有リンクの中身。 */
     val albums: Map<HttpUrl, Feed<Album>> = emptyMap(),
 ) {

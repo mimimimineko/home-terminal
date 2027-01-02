@@ -19,7 +19,11 @@ class StationFeeds(private val odpt: OdptStations, private val secrets: SecretSt
 
     suspend fun poll(picks: List<StationPick>) = coroutineScope {
         // 選び直したときは、残した駅の値をそのまま使う。
-        _state.update { old -> StationState(picks.associate { it.id to (old.tables[it.id] ?: Feed()) }, old.spots.filterKeys { id -> picks.any { it.line.id == id } }) }
+        _state.update { old ->
+            val near = old.near.filterKeys { id -> picks.any { it.id == id } }
+            val beside = near.values.flatten().map { it.pick.id }.filter { it in old.tables }
+            StationState((picks.map { it.id } + beside).associateWith { old.tables[it] ?: Feed() }, old.spots.filterKeys { id -> picks.any { it.line.id == id } }, near)
+        }
         for (pick in picks) launch {
             val desk = TrainOperator.of(pick.line.operator)?.desk
             val token = desk?.secret?.let(secrets::token)
@@ -31,6 +35,7 @@ class StationFeeds(private val odpt: OdptStations, private val secrets: SecretSt
                 try {
                     val value = odpt.tables(pick, token) { it.secret?.let(secrets::token) }
                     table(pick) { it.succeeded(value, clock.instant()) }
+                    if (value.localOnly) beside(pick, value, token)
                     true
                 } catch (e: IOException) {
                     table(pick) { it.failed(e.message ?: "通信に失敗しました") }
@@ -53,6 +58,20 @@ class StationFeeds(private val odpt: OdptStations, private val secrets: SecretSt
                     false
                 }
             }
+        }
+    }
+
+    /** 切り替えたときにすぐ出せるよう、切り替え先の時刻表も先に読んでおく。読めなくても、選んだ駅はそのまま出す。 */
+    private suspend fun beside(pick: StationPick, here: StationTables, token: String?) {
+        try {
+            val near = odpt.near(pick, here, token)
+            for (it in near) if (it.pick.id != pick.id) {
+                val value = odpt.tables(it.pick, token) { desk -> desk.secret?.let(secrets::token) }
+                table(it.pick) { old -> old.succeeded(value, clock.instant()) }
+            }
+            _state.update { it.copy(near = it.near + (pick.id to near)) }
+        } catch (e: IOException) {
+            // 前に読めた切り替え先があれば、そのまま使う。
         }
     }
 

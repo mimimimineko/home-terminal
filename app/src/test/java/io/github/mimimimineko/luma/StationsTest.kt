@@ -117,6 +117,24 @@ class StationsTest {
         assertEquals(listOf("C", "B"), StationTables(loop[0], TrainLine.KEIHIN_TOHOKU, loop, down, up, emptyList()).before(up, 2).map { it.name })
     }
 
+    /** 大森海岸では、時刻表は普通だけでも、位置のデータには快特や特急も入っている。 */
+    @Test
+    fun aTrainThatDoesNotStopIsMarked() {
+        val types = mapOf("l" to "普通", "x" to "快特", "e" to "特急")
+        val all = tables(table("Weekday", train("10:00", "a"))).copy(types = types)
+        fun skips(tables: StationTables, type: String?, id: String = "z") = sign(tables, weekday.atTime(9, 55), spot(id, "大井町", null).copy(type = type)).approach!!.trains.single().skips
+        assertEquals("快特", skips(all, "x"))
+        assertNull("止まる種別", skips(all, "l"))
+        assertNull("種別が分からない", skips(all, null))
+        assertNull("知らない種別", skips(all, "other"))
+        assertNull("時刻表に同じ列車がある", skips(all, "x", "a"))
+        val some = all.copy(tables = listOf(table("Weekday", train("10:00", "a"), train("10:05", "b").copy(type = "快特"))))
+        assertNull("止まる快特もある駅", skips(some, "x"))
+        assertNull("種別のない時刻表では分からない", skips(all.copy(tables = listOf(table("Weekday", train("10:00", "a").copy(type = "")))), "x"))
+        val chuo = all.copy(line = TrainLine("odpt.Railway:JR-East.ChuoRapid", "中央線快速", "JR-East"))
+        assertNull("中央線の特急は、止まる駅でも時刻表に入っていない", skips(chuo, "e"))
+    }
+
     /** 2027年1月2日の朝に、山手線と大江戸線の本物の位置で見つけた読み違い。 */
     @Test
     fun aTrainThatGoesRoundIsNotShownTwice() {
@@ -166,6 +184,25 @@ class StationsTest {
 
     private val railway = """[{"owl:sameAs":"${omori.line.id}","odpt:lineCode":"JK","odpt:color":"#00A7E3","odpt:ascendingRailDirection":"$down","odpt:descendingRailDirection":"$up",
         "odpt:stationOrder":[{"odpt:index":2,"odpt:station":"${station("Omori")}","odpt:stationTitle":{"ja":"大森"}},{"odpt:index":1,"odpt:station":"${station("Oimachi")}","odpt:stationTitle":{"ja":"大井町","en":"Oimachi"}}]}]"""
+
+    /** 普通しか止まらない駅から、両隣へたどる。 */
+    @Test
+    fun theNearestStationsWithFasterTrainsAreFound() = runTest {
+        val line = TrainLine("odpt.Railway:Keikyu.Main", "京急本線", "Keikyu")
+        fun id(name: String) = "odpt.Station:Keikyu.Main.$name"
+        val order = listOf("A", "B", "C", "D", "E", "F").map { StationName(id(it), it) }
+        fun row(type: String) = """{"odpt:departureTime":"10:00","odpt:trainType":"$type"}"""
+        fun board(name: String, vararg types: String) = """{"odpt:station":"${id(name)}","odpt:stationTimetableObject":[${types.joinToString(",", transform = ::row)}]}"""
+        serve(mapOf("odpt:StationTimetable" to "[${board("A", "l", "e")},${board("B", "l", "e", "x", "l")},${board("D", "l")},${board("E", *Array(20) { "l" }, "x")},${board("F", "l", "c", "e")}]"))
+        val here = StationTables(order[2], line, order, down, up, listOf(table("Weekday", train("10:00", "a"))), mapOf("l" to "普通", "e" to "特急", "x" to "快特", "c" to "通勤特急"))
+        assertTrue(here.localOnly)
+        val near = odpt.near(StationPick(id("C"), "C", line), here, "t")
+        assertEquals("並び順。1本しか止まらない駅は飛ばす", listOf("B", "C", "F"), near.map { it.pick.name })
+        assertEquals(listOf(listOf("快特", "特急"), emptyList(), listOf("特急", "通勤特急")), near.map { it.types })
+        serve(mapOf("odpt:StationTimetable" to "[${board("B", "l")}]"))
+        assertTrue("普通しかない路線では、切り替え先がない", odpt.near(StationPick(id("C"), "C", line), here, "t").isEmpty())
+        assertFalse(here.copy(tables = listOf(table("Weekday", train("10:00", "a").copy(type = "")))).localOnly)
+    }
 
     @Test
     fun theTimetableIsRead() = runTest {

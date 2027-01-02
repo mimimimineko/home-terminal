@@ -18,6 +18,7 @@ import io.github.mimimimineko.luma.data.SharedAlbums
 import io.github.mimimimineko.luma.data.SignImages
 import io.github.mimimimineko.luma.data.configStore
 import io.github.mimimimineko.luma.data.stillAcknowledged
+import io.github.mimimimineko.luma.device.DeviceWatch
 import io.github.mimimimineko.luma.display.DisplayController
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
@@ -66,6 +67,8 @@ open class LumaApp : Application() {
     }
     val display by lazy { DisplayController(this, scope, settings, link.glow) { ScreenOffAdmin.isActive(this) && WakePermission.isGranted(this) } }
 
+    val device by lazy { DeviceWatch(this, scope) }
+
     /** 「確認した」アラートの目印（[Alert.mark]）と、押した時刻。同じアラートで何度も画面をふさがない。 */
     val acknowledged = MutableStateFlow(emptyMap<String, Instant>())
 
@@ -88,6 +91,7 @@ open class LumaApp : Application() {
         albums.start()
         link.start()
         display.start()
+        device.start()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {

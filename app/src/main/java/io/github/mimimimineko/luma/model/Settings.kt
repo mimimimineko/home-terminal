@@ -83,6 +83,9 @@ data class Settings(
     val signShapes: Map<String, LineShape> = emptyMap(),
     val phone: PhoneSettings = PhoneSettings(),
     val trainAlerts: TrainAlerts = TrainAlerts(),
+    /** この端末の通信と電池を、画面の端に出すか。 */
+    val networkSign: CornerSign = CornerSign.ALWAYS,
+    val batterySign: CornerSign = CornerSign.ALWAYS,
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {
         Severity.CRITICAL -> criticalSign
@@ -144,9 +147,9 @@ data class TrainAlerts(
     }
 }
 
-/** つながりを画面の端に出すか。 */
+/** 画面の端の札を、いつ出すか。 */
 @Serializable
-enum class PhoneSign(val label: String) { ALWAYS("いつも"), TROUBLE("問題があるときだけ"), NEVER("出さない") }
+enum class CornerSign(val label: String) { ALWAYS("いつも"), TROUBLE("問題があるときだけ"), NEVER("出さない") }
 
 /** スマホの目覚まし（WakeClock）といっしょに動くための設定。 */
 @Serializable
@@ -161,7 +164,7 @@ data class PhoneSettings(
     val dawnMinutes: Int = 10,
     /** 止めたあとの「おはようございます」を出すか。 */
     val greeting: Boolean = true,
-    val sign: PhoneSign = PhoneSign.ALWAYS,
+    val sign: CornerSign = CornerSign.ALWAYS,
 ) {
     val paired get() = id.isNotEmpty()
 }

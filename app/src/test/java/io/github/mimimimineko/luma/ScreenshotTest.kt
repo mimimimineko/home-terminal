@@ -47,11 +47,15 @@ import io.github.mimimimineko.luma.data.StationName
 import io.github.mimimimineko.luma.data.StationOptions
 import io.github.mimimimineko.luma.data.StationPick
 import io.github.mimimimineko.luma.data.StationState
-import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
+import io.github.mimimimineko.luma.data.TimeOfDay
+import io.github.mimimimineko.luma.device.Battery
+import io.github.mimimimineko.luma.device.DeviceState
+import io.github.mimimimineko.luma.device.NetworkKind
+import io.github.mimimimineko.luma.device.NetworkState
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.link.NextAlarm
@@ -99,6 +103,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import io.github.mimimimineko.luma.data.NearStation
+import io.github.mimimimineko.luma.data.TrainSpot
 
 /** 主な画面を絵にして build/screens に残す。落ちずに描けることの確認も兼ねる。 */
 @RunWith(RobolectricTestRunner::class)
@@ -390,6 +396,19 @@ class ScreenshotTest {
 
     @Test fun morningWithTrains() = home("morning-trains", trains(Samples.data(at(7, 52), Sky.SUNNY), "京浜東北線" to late, "山手線" to fine, "りんかい線" to fine).copy(phone = phone))
 
+    private fun BoardData.on(device: DeviceState) = copy(phone = this@ScreenshotTest.phone, device = device)
+
+    @Test fun cornerBadges() = home("corner", Samples.data(sky = Sky.SUNNY).on(DeviceState(Battery(82, plugged = true), NetworkState(NetworkKind.WIFI, level = 3))), "nature")
+    @Test fun cornerTrouble() = home("corner-trouble", Samples.data().on(DeviceState(Battery(14, plugged = false), NetworkState(NetworkKind.WIFI, online = false))))
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun cornerPhone() = home("corner-phone", Samples.data().on(DeviceState(Battery(100, plugged = true), NetworkState(NetworkKind.WIFI, level = 1))))
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun cornerPhoneTrouble() = home("corner-phone-trouble", Samples.data().on(DeviceState(Battery(14, plugged = false), NetworkState(NetworkKind.WIFI, online = false))))
+
     @Test
     fun trainAndPhoneItems() {
         val one = trains(Samples.data(), "京浜東北線" to late).copy(phone = phone.copy(short = "未接続", detail = "最後の確認 1:20 から知らせがありません", trouble = true))
@@ -571,6 +590,53 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(6000)
         compose.onRoot().captureRoboImage("build/screens/station-led-1.png")
     }
+
+    /** 止まらない電車は薄く描き、同じ駅にいる電車とは並べる。 */
+    private fun skips(name: String, theme: LumaTheme) {
+        val base = Samples.data(at(8, 43), Sky.SUNNY)
+        val south = "odpt.RailDirection:Southbound"
+        fun at(id: String) = "odpt.Station:JR-East.KeihinTohokuNegishi.$id"
+        fun fast(id: String, from: String, to: String?) = TrainSpot(id, south, at(from), to?.let(::at), null, null, base.now.toInstant(), null, "x")
+        val data = base.copy(
+            stations = SampleStations.state(base.now).let { s ->
+                StationState(
+                    s.tables.mapValues { (_, f) -> f.copy(value = f.value!!.copy(types = mapOf("x" to "エアポート快特"))) },
+                    s.spots.mapValues { (_, f) -> f.copy(value = f.value!! + fast("f", "Oimachi", null) + fast("g", "Oimachi", "Omori")) },
+                )
+            },
+        )
+        val one = mapOf("direction" to south)
+        val items = listOf(Item("a", "station", 0, 0, 7, 4, "approach", options = one), Item("b", "station", 7, 0, 5, 4, "approach", options = one), Item("c", "station", 0, 4, 4, 3, "approach", options = one))
+        shoot(name, data) { ScreenView(items, theme, moodOf(Screen("x", items), 0, data), data) }
+    }
+
+    /** 普通しか止まらない駅では、押すと特急などが止まる駅に替わり、しばらくすると戻る。 */
+    @Test
+    fun stationNear() {
+        val base = Samples.data(at(8, 43), Sky.SUNNY)
+        val omori = StationPick.OMORI
+        val other = StationPick("odpt.Station:JR-East.KeihinTohokuNegishi.Kamata", "蒲田", omori.line)
+        val state = SampleStations.state(base.now)
+        val tables = state.tables.getValue(omori.id)
+        val near = listOf(NearStation(StationPick("odpt.Station:JR-East.KeihinTohokuNegishi.Shinagawa", "品川", omori.line), listOf("快特", "特急")), NearStation(omori, emptyList()), NearStation(other, listOf("特急", "急行")))
+        val data = base.copy(stations = state.copy(tables = state.tables + (other.id to tables.copy(value = tables.value!!.copy(station = tables.value!!.order.first { it.id == other.id }))), near = mapOf(omori.id to near)))
+        val items = listOf(Item("near-a", "station", 0, 0, 7, 8, "approach"), Item("near-b", "station", 7, 0, 5, 4, "led"), Item("near-c", "station", 7, 4, 3, 3, "next"), Item("near-d", "station", 10, 4, 2, 3, "platform"))
+        var now by mutableStateOf(data)
+        shoot("station-near", data) { ScreenView(items, StandardTheme, moodOf(Screen("x", items), 0, now), now) }
+        compose.onAllNodesWithText("蒲田　特急・急行")[0].performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/screens/station-near-other.png")
+        compose.onAllNodes(hasText("蒲田駅", substring = true)).assertCountEquals(2)
+        compose.runOnUiThread { now = data.copy(now = data.now.plusMinutes(11)) }
+        repeat(3) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onAllNodes(hasText("蒲田駅", substring = true)).assertCountEquals(0)
+    }
+
+    @Test fun stationSkips() = skips("station-skips", StandardTheme)
+    @Test fun stationSkipsWhite() = skips("station-skips-white", Themes.of("white"))
 
     /** 大きな枠では、両方の方面を上下に並べる。 */
     @Test
