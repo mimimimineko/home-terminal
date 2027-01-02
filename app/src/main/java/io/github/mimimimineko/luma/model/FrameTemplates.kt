@@ -57,5 +57,7 @@ internal object FrameTemplates {
         FrameTemplate("ことば", "ことばとことば", "短い文と、ひとこと", 6, 3, listOf(Face("text", "short"), Face("text", "one")), 60),
         FrameTemplate("ことば", "ことばと景色", "ことば、空、日の入り", 5, 2, listOf(Face("text", "one"), Face("weather", "sky"), Face("sun", "next")), 30),
         FrameTemplate("ことば", "伝言とことば", "自分で書いた文字と、季節のことば", 6, 3, listOf(Face("text", "text", note), Face("text", "one", season)), 30),
+        FrameTemplate("QRコード", "Wi-Fiとことば", "来客用のQRコードと、ひとこと", 5, 3, listOf(Face("wifi", "named"), Face("text", "one")), 30),
+        FrameTemplate("QRコード", "QRコードいろいろ", "来客用Wi-Fiと、好きな文字", 5, 3, listOf(Face("wifi", "named"), Face("qr", "named", mapOf("text" to "https://example.com", "title" to "うちのアルバム"))), 30),
     )
 }
