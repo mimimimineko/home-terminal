@@ -1,14 +1,9 @@
 package io.github.mimimimineko.luma.ui.settings
 
-import io.github.mimimimineko.luma.ui.edit.ThemeCards
-import io.github.mimimimineko.luma.ui.edit.ScreenMini
-import io.github.mimimimineko.luma.model.WeatherSource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.platform.LocalConfiguration
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +42,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.LumaApp
@@ -55,30 +53,38 @@ import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.TrainDesk
 import io.github.mimimimineko.luma.data.TrainOperator
-import io.github.mimimimineko.luma.model.ArtworkPace
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
-import io.github.mimimimineko.luma.ui.edit.ScenePlan
+import io.github.mimimimineko.luma.model.WeatherSource
+import io.github.mimimimineko.luma.ui.edit.EditorStart
+import io.github.mimimimineko.luma.ui.edit.EditorTool
+import io.github.mimimimineko.luma.ui.edit.MiniCard
+import io.github.mimimimineko.luma.ui.edit.ScreenMini
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.monitorWords
 import io.github.mimimimineko.luma.ui.item.trainWords
 import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.launch
 
-/** 設定のページ。「画面」「出す情報」「知らせ」「端末」の順に分け、左の一覧でいまの値まで見えるようにする。 */
+/**
+ * 設定のページ。見えるものは配置画面で直し、ここにはつながりと端末のことだけを置く。
+ * [group] が空のページは一覧に出さず、[parent] のページから開く。探すときには出る。
+ */
 enum class SettingsPage(val label: String, val group: String, /** 探すときの手がかり。 */ val words: List<String>) {
-    BOARD("画面と配置", "画面", listOf("配置", "テーマ", "白黒", "自然の風景", "時間帯", "朝昼夜", "ひな形", "絵柄", "書体", "背景")),
-    LIGHT("明るさと消灯", "画面", listOf("輝度", "照度センサー", "暗い", "画面を消す", "夜")),
-    EXAMPLE("表示の例", "画面", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
+    HOME("ホーム", "いま", listOf("配置", "テーマ", "白黒", "自然の風景", "時間帯", "朝昼夜", "ひな形", "絵柄", "背景")),
     WEATHER("天気と地域", "出す情報", listOf("場所", "市区町村", "予報", "日の出", "気象庁", "Open-Meteo", "Yahoo", "情報源", "雨")),
     TRAIN("電車", "出す情報", listOf("路線", "路線記号", "駅番号", "札の形", "路線カラー", "トークン", "都営", "運行状況", "発車標")),
     MONITOR("サーバーの監視", "出す情報", listOf("Zabbix", "Grafana", "証明書", "自己証明書", "グラフ", "トークン", "URL")),
     PHONE("スマホの目覚まし", "出す情報", listOf("WakeClock", "アラーム", "朝焼け", "音量", "スヌーズ")),
-    ALERT("アラートの知らせ方", "知らせ", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
-    CONNECT("接続の確認", "端末", listOf("通信", "つながらない", "更新")),
-    DEVICE("つけっぱなしの備え", "端末", listOf("再起動", "自動で開く", "許可", "焼き付き")),
-    ABOUT("このアプリについて", "端末", listOf("版", "バージョン", "問い合わせ", "出典", "書体", "ライセンス")),
+    ALERT("アラートの知らせ方", "知らせと端末", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
+    LIGHT("明るさと消灯", "知らせと端末", listOf("輝度", "照度センサー", "暗い", "画面を消す", "夜")),
+    DEVICE("つけっぱなしの備え", "知らせと端末", listOf("再起動", "自動で開く", "許可", "焼き付き")),
+    ABOUT("このアプリについて", "知らせと端末", listOf("版", "バージョン", "問い合わせ", "出典", "書体", "ライセンス")),
+    EXAMPLE("表示の例", "", listOf("傘", "雨のことば", "見本", "服装", "どう出るか")),
+    CONNECT("接続の確認", "", listOf("通信", "つながらない", "更新"));
+
+    val parent: SettingsPage? get() = HOME.takeIf { group.isEmpty() }
 }
 
 /** 一覧に添える、いまの値。[trouble] なら直すところがある。 */
@@ -87,7 +93,7 @@ private data class Summary(val words: String, val trouble: Boolean = false)
 private fun summary(page: SettingsPage, config: LumaConfig, data: BoardData, overlay: Boolean, version: String): Summary {
     val s = config.settings
     return when (page) {
-        SettingsPage.BOARD -> Summary(Themes.of(config.board.theme).label + if (config.board.split) "、時間帯で分ける" else "、1日中同じ配置")
+        SettingsPage.HOME -> Summary(Themes.of(config.board.theme).label + if (config.board.split) "、時間帯で分ける" else "、1日中同じ配置")
         SettingsPage.EXAMPLE -> Summary("傘がいるとき、遅れているときなど")
         SettingsPage.LIGHT -> Summary(
             listOf(
@@ -121,7 +127,8 @@ fun SettingsScreen(
     data: BoardData,
     onTrial: (Alert) -> Unit,
     onClose: () -> Unit,
-    onEdit: () -> Unit,
+    /** 配置画面を開く。 */
+    onEdit: (EditorStart) -> Unit,
     page: SettingsPage?,
     onPage: (SettingsPage?) -> Unit,
     /** 配置画面から開いたときは、そこへ戻ると分かる言葉にする。 */
@@ -132,45 +139,54 @@ fun SettingsScreen(
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth > 700.dp
-        val open = page ?: if (wide) SettingsPage.BOARD else null
-        BackHandler(!wide && page != null) { onPage(null) }
+        val open = page ?: if (wide) SettingsPage.HOME else null
+        BackHandler(page != null && (!wide || page.parent != null)) { onPage(page?.parent) }
         var search by rememberSaveable { mutableStateOf("") }
+        val field = @Composable { modifier: Modifier ->
+            OutlinedTextField(
+                search, { search = it }, modifier, placeholder = { Text("設定を探す") }, singleLine = true,
+                trailingIcon = if (search.isEmpty()) null else { { TextButton({ search = "" }) { Text("消す") } } },
+            )
+        }
         val menu = @Composable { modifier: Modifier ->
             Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), Arrangement.spacedBy(2.dp)) {
-                OutlinedTextField(
-                    search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("設定を探す") }, singleLine = true,
-                    trailingIcon = if (search.isEmpty()) null else { { TextButton({ search = "" }) { Text("消す") } } },
-                )
+                if (!wide) field(Modifier.fillMaxWidth())
                 val found = search.trim().let { word -> if (word.isEmpty()) null else SettingsPage.entries.associateWith { p -> (listOf(p.label) + p.words).filter { it.contains(word, ignoreCase = true) } }.filterValues { it.isNotEmpty() } }
                 if (found != null) {
                     for ((p, words) in found) MenuRow(p, Summary(words.filter { it != p.label }.joinToString("、").ifEmpty { summary(p, config, data, overlay, version).words }), wide && p == open) { onPage(p) }
                     if (found.isEmpty()) Text("見つかりません。ほかのことばで探してください", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    val bad = SettingsPage.entries.filter { it != SettingsPage.CONNECT && summary(it, config, data, overlay, version).trouble }
-                    if (bad.isNotEmpty()) Surface({ onPage(bad.first()) }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
+                    // 広い画面では、ホームに同じものを直し方つきで出す。
+                    val bad = troubles(config, data, overlay)
+                    if (!wide && bad.isNotEmpty()) Surface({ onPage(bad.first()) }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Text("直すところが${bad.size}つあります", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                             Text(bad.joinToString("、") { it.label }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                         }
                     }
                 }
-                if (found == null) for ((group, pages) in SettingsPage.entries.groupBy { it.group }) {
+                if (found == null) for ((group, pages) in SettingsPage.entries.filter { it.parent == null }.groupBy { it.group }) {
                     Text(group, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for (p in pages) MenuRow(p, summary(p, config, data, overlay, version), wide && p == open) { onPage(p) }
+                    for (p in pages) MenuRow(p, summary(p, config, data, overlay, version), wide && (p == open || p == open?.parent)) { onPage(p) }
                 }
             }
         }
         val detail = @Composable { p: SettingsPage, modifier: Modifier ->
             key(p) {
                 Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp).widthIn(max = 760.dp), Arrangement.spacedBy(12.dp)) {
+                    if (wide && p.parent != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        OutlinedButton({ onPage(p.parent) }) { Text("戻る") }
+                        Text(p.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    }
                     Page(p, app, config, data, onTrial, onEdit, onPage)
                 }
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                if (!wide && open != null) OutlinedButton({ onPage(null) }) { Text("一覧へ") }
+                if (!wide && open != null) OutlinedButton({ onPage(open.parent) }) { Text(if (open.parent == null) "一覧へ" else "戻る") }
                 Text(if (!wide && open != null) open.label else "Lumaの設定", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (wide) field(Modifier.width(300.dp))
                 Button(onClose) { Text(closeLabel) }
             }
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
@@ -196,16 +212,13 @@ private fun MenuRow(page: SettingsPage, summary: Summary, selected: Boolean, onC
                 color = if (selected) colors.onPrimary.copy(alpha = 0.85f) else if (summary.trouble) colors.error else colors.onSurfaceVariant,
             )
         }
-        // 色が見分けにくくても気づけるよう、印も付ける。
-        if (summary.trouble) Box(Modifier.clip(MaterialTheme.shapes.small).background(colors.error).padding(horizontal = 9.dp, vertical = 1.dp)) {
-            Text("!", color = colors.onError, style = MaterialTheme.typography.titleMedium)
-        }
+        if (summary.trouble) TroubleMark()
     }
 }
 
 @Composable
-private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Alert) -> Unit, onEdit: () -> Unit, onPage: (SettingsPage?) -> Unit) = when (page) {
-    SettingsPage.BOARD -> BoardSection(app, config, data, onEdit)
+private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: BoardData, onTrial: (Alert) -> Unit, onEdit: (EditorStart) -> Unit, onPage: (SettingsPage?) -> Unit) = when (page) {
+    SettingsPage.HOME -> HomeSection(config, data, onEdit, onPage)
     SettingsPage.EXAMPLE -> ExampleSection(config, data)
     SettingsPage.LIGHT -> LightSection(app, config.settings.display)
     SettingsPage.WEATHER -> WeatherSection(app, data)
@@ -218,37 +231,54 @@ private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: Boa
     SettingsPage.ABOUT -> AboutSection()
 }
 
+/** 直すところがあるページ。つながらない先は、それぞれの情報のページに出ている。 */
+private fun troubles(config: LumaConfig, data: BoardData, overlay: Boolean) = SettingsPage.entries.filter { it != SettingsPage.CONNECT && summary(it, config, data, overlay, "").trouble }
+
+/** 最初のページ。いま出ている画面と、直すところ。ここから、見た目は配置画面へ、つながりは各ページへ進む。 */
 @Composable
-private fun BoardSection(app: LumaApp, config: LumaConfig, data: BoardData, onEdit: () -> Unit) {
+private fun HomeSection(config: LumaConfig, data: BoardData, onEdit: (EditorStart) -> Unit, onPage: (SettingsPage?) -> Unit) {
     val board = config.board
     val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
     val theme = Themes.of(board.theme)
-    Card {
-        BoxWithConstraints {
-            val words = @Composable {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("いまの配置" + if (board.split) "（${scene.label}）" else "", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                    Note("画面は${scene.screens.size}枚です。項目を足す、動かす、大きさや見せ方を変えるのは、配置画面で行います。")
-                    Button(onEdit) { Text("配置を変える") }
-                }
-            }
-            val picture = @Composable { modifier: Modifier -> ScreenMini(scene.screens.first(), 0, theme, data, modifier) }
-            if (maxWidth > 480.dp) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                picture(Modifier.weight(1f))
-                Box(Modifier.weight(1f)) { words() }
-            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                picture(Modifier)
-                words()
+    val overlay = SystemSettings.canDrawOverlays(LocalContext.current)
+    val edit = { tool: EditorTool? -> onEdit(EditorStart(scene.id, scene.screens.first().id, tool = tool)) }
+    Card("いま出している画面" + if (board.split) "（${scene.label}）" else "") {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+            // 1枚だけなら大きく、何枚かなら並べて見せる。押すと、その画面から直せる。
+            scene.screens.forEachIndexed { i, s ->
+                MiniCard("画面${i + 1}", false, { onEdit(EditorStart(scene.id, s.id)) }, Modifier.width(if (scene.screens.size == 1) 340.dp else 218.dp)) { ScreenMini(s, i, theme, data) }
             }
         }
+        Note("画面を押すと、並べ方や見せ方を直せます。")
+        Buttons {
+            Button({ edit(null) }) { Text("配置を変える") }
+            OutlinedButton({ edit(EditorTool.TEMPLATE) }) { Text("ひな形から選ぶ") }
+            OutlinedButton({ edit(EditorTool.THEME) }) { Text("テーマ: ${theme.label}") }
+            OutlinedButton({ edit(EditorTool.TIME) }) { Text(if (board.split) "時間帯: ${board.scenes.joinToString("、") { it.label }}" else "時間帯: 1日中同じ") }
+        }
     }
-    Card("テーマ") {
-        ThemeCards(scene.screens.first(), 0, theme.id, data, if (LocalConfiguration.current.screenWidthDp > 700) 4 else 2) { id -> app.updateBoard { it.copy(theme = id) } }
-        Choice("絵柄や書体が変わる間隔", ArtworkPace.entries.map { it to it.label }, config.settings.artwork) { v -> app.updateSettings { it.copy(artwork = v) } }
+    val bad = troubles(config, data, overlay)
+    Card(if (bad.isEmpty()) "直すところはありません" else "直すところ") {
+        for (p in bad) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            TroubleMark()
+            Column(Modifier.weight(1f)) {
+                Text(p.label, style = MaterialTheme.typography.titleMedium)
+                Note(summary(p, config, data, overlay, "").words, error = true)
+            }
+            OutlinedButton({ onPage(p) }, Modifier.semantics { contentDescription = "${p.label}を直す" }) { Text("直す") }
+        }
+        OutlinedButton({ onPage(SettingsPage.CONNECT) }) { Text("すべての接続を確かめる") }
     }
-    Card("時間帯") {
-        ScenePlan(board, scene.id) { next -> app.updateBoard { it.copy(scenes = next.scenes, allDay = next.allDay) } }
+    Card("どんなときに、どう出るか") {
+        Note("雨が降りそうなとき、電車が遅れたとき、アラートが出たときの表示を、見本で見られます。")
+        OutlinedButton({ onPage(SettingsPage.EXAMPLE) }) { Text("表示の例を見る") }
     }
+}
+
+/** 色が見分けにくくても気づけるように付ける印。 */
+@Composable
+private fun TroubleMark() = Box(Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.error).padding(horizontal = 9.dp, vertical = 1.dp)) {
+    Text("!", color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.titleMedium)
 }
 
 /** 情報の取得先の1つ。[feeds] は、いつもの取得の様子。 */

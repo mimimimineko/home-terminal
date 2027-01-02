@@ -4,6 +4,7 @@ import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -68,9 +69,11 @@ class AppTest {
         compose.onNodeWithText("設定").performClick()
         compose.onNodeWithText("Lumaの設定").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/screens/settings.png")
+        // 見た目は配置画面で直す。ホームのボタンから、その道具が開いたところへ進む。
+        compose.onNodeWithText("テーマ: ", substring = true).performClick()
         compose.onNodeWithText("白地に黒").performClick()
         compose.waitUntil(5_000) { app.config.value?.board?.theme == "white" }
-        compose.onNodeWithText("閉じる").performClick()
+        compose.onNodeWithText("完了").performClick()
         compose.onNodeWithText("Lumaの設定").assertDoesNotExist()
     }
 
@@ -175,7 +178,8 @@ class AppTest {
         compose.waitUntil(5_000) { app.settings.value.trains.map { it.name } == listOf("大江戸線", "山手線", "新宿線") }
         compose.onNodeWithContentDescription("新宿線をリストから外す").performClick()
         compose.waitUntil(5_000) { app.settings.value.trains.size == 2 }
-        page("接続の確認")
+        page("ホーム")
+        page("すべての接続を確かめる")
         compose.onNodeWithText("すべて確かめる").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("つながりません（", substring = true).fetchSemanticsNodes().size >= 3 }
         compose.onRoot().captureRoboImage("build/screens/settings-connect.png")
@@ -216,7 +220,7 @@ class AppTest {
         compose.onNodeWithText("世界時計").performTouchInput {
             down(center)
             advanceEventTime(800)
-            repeat(10) { moveBy(Offset(-40f, 10f)) }
+            repeat(10) { moveBy(Offset(-40f, -6f)) }
         }
         compose.onRoot().captureRoboImage("build/screens/editor-carry.png")
         compose.onAllNodesWithText("世界時計")[0].performTouchInput { up() }
@@ -282,11 +286,12 @@ class AppTest {
         compose.onNodeWithText("設定").performClick()
         fun board() = app.config.value!!.board
         assertEquals("day", board().allDay)
+        compose.onNodeWithText("時間帯: 1日中同じ").performClick()
         compose.onNodeWithText("時間帯で配置を分ける").performClick()
         compose.waitUntil(5_000) { board().split }
         val before = board()
-        compose.onAllNodesWithText("朝")[0].performScrollTo().performClick()
-        compose.onAllNodesWithText("夜")[1].performScrollTo().performClick()
+        compose.onAllNodesWithText("朝")[1].performScrollTo().performClick()
+        compose.onAllNodesWithText("夜")[2].performScrollTo().performClick()
         compose.onRoot().captureRoboImage("build/screens/settings-board.png")
         compose.onNodeWithText("「朝」の配置を「夜」へ上書き").performScrollTo().performClick()
         compose.waitUntil(5_000) { board().scenes.last().screens.first().items.any { it.kind == "train" } }
@@ -358,6 +363,16 @@ class AppTest {
         compose.onNodeWithText("雪になるとき").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("電車の運行状況").performScrollTo().performClick()
         compose.onNodeWithText("止まっているとき").performScrollTo().assertIsDisplayed()
+    }
+
+    /** いつもの画面で枠を長く押すと、その枠の設定が開いた配置画面になる。 */
+    @Test
+    fun aLongPressOpensTheFrame() {
+        compose.waitUntil(5_000) { app.config.value != null }
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { longClick(Offset(width * 0.3f, height * 0.2f)) }
+        compose.onNodeWithText("見た目").assertIsDisplayed()
+        compose.onNodeWithText("秒まで").assertExists()
     }
 
     /** ひな形を選ぶと置き換わって保存され、元に戻せる。 */

@@ -8,6 +8,7 @@ import io.github.mimimimineko.luma.data.TrainOptions
 import io.github.mimimimineko.luma.data.sign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Item
+import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.edit.EditorState
@@ -136,6 +137,20 @@ class EditorTest {
         val ids = state.scene.screens.flatMap { s -> listOf(s.id) + s.items.map { it.id } }
         assertEquals("同じ番号が重ならない", ids.size, ids.toSet().size)
         assertEquals("ほかの時間帯はそのまま", Board().scenes.filter { it.id != "day" }, state.board.scenes.filter { it.id != "day" })
+    }
+
+    /** 空いているところを押してから足すと、そのマスを含む場所に入る。埋まっているマスには印が出ない。 */
+    @Test
+    fun anItemGoesWhereTheScreenWasPressed() {
+        state.useTemplate(Screen("x", listOf(Item("a", "clock", 0, 0, 12, 4))))
+        state.pickSpot(3, 2)
+        assertEquals(null, state.room)
+        state.pickSpot(10, 6)
+        state.add(ItemKinds.of("weather")!!)
+        val added = state.selected!!
+        assertEquals("weather", added.kind)
+        assertTrue("$added", 10 in added.x until added.right && 6 in added.y until added.bottom && added.w == 4)
+        assertEquals(null, state.spot)
     }
 
     /** 路線の数に合わせたひな形には、いま使っている駅とリストの路線が入り、足りない分は見本の駅と路線になる。 */

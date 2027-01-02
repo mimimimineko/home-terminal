@@ -46,7 +46,11 @@ object Grid {
     fun add(items: List<Item>, item: Item): List<Item>? =
         nearestSpace(items, clamp(item))?.let { items + it }
 
-    private fun nearestSpace(placed: List<Item>, item: Item): Item? {
+    /** マス [x]、[y] を含む空きに、[item] をなるべく元の大きさで入れる。そのマスが埋まっていれば null。 */
+    fun around(items: List<Item>, item: Item, x: Int, y: Int): Item? =
+        nearestSpace(items, clamp(item.copy(x = x, y = y))) { x in it.x until it.right && y in it.y until it.bottom }
+
+    private fun nearestSpace(placed: List<Item>, item: Item, allowed: (Item) -> Boolean = { true }): Item? {
         val sizes = buildList {
             for (w in item.w downTo MIN_W) for (h in item.h downTo MIN_H) add(w to h)
         }.sortedByDescending { (w, h) -> w * h }
@@ -55,7 +59,7 @@ object Grid {
             var bestDistance = Int.MAX_VALUE
             for (y in 0..ROWS - h) for (x in 0..COLS - w) {
                 val candidate = item.copy(x = x, y = y, w = w, h = h)
-                if (placed.any { it.overlaps(candidate) }) continue
+                if (!allowed(candidate) || placed.any { it.overlaps(candidate) }) continue
                 val dx = x - item.x
                 val dy = y - item.y
                 val distance = dx * dx + dy * dy

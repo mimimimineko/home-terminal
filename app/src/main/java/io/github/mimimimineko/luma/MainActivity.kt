@@ -44,6 +44,7 @@ import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
+import io.github.mimimimineko.luma.ui.edit.EditorStart
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
@@ -126,7 +127,7 @@ private fun Root(app: LumaApp) {
     val loaded = config ?: return Box(Modifier.fillMaxSize().background(Color.Black))
 
     var place by rememberSaveable { mutableStateOf(Place.HOME) }
-    var editing by rememberSaveable { mutableStateOf("" to "") }
+    var editing by rememberSaveable { mutableStateOf(EditorStart()) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
     var backToEdit by rememberSaveable { mutableStateOf(false) }
@@ -150,8 +151,8 @@ private fun Root(app: LumaApp) {
             critical = monitor.alerts.filter { it.severity == Severity.CRITICAL },
             onAcknowledge = { app.acknowledged.value += alerts.shown.flatMap { it.marks }.associateWith { Instant.now() } },
             onRecall = { app.acknowledged.value -= alerts.closed.flatMap { it.marks }.toSet() },
-            onEdit = { scene, screen ->
-                editing = scene to screen
+            onEdit = {
+                editing = it
                 place = Place.EDIT
             },
             onSettings = {
@@ -162,13 +163,13 @@ private fun Root(app: LumaApp) {
         Place.EDIT -> EditorScreen(
             board = loaded.board,
             data = data,
-            sceneId = editing.first,
-            screenId = editing.second,
+            start = editing,
             onChange = { board -> app.updateBoard { board } },
             onClose = { place = Place.HOME },
             finder = app.lines,
-            onSettings = { to, scene, screen ->
-                editing = scene to screen
+            onArtwork = { pace -> app.updateSettings { it.copy(artwork = pace) } },
+            onSettings = { to, back ->
+                editing = back
                 page = to
                 backToEdit = true
                 place = Place.SETTINGS
@@ -179,7 +180,7 @@ private fun Root(app: LumaApp) {
             onTrial = { trial = it },
             onClose = closeSettings,
             onEdit = {
-                if (!backToEdit) editing = loaded.board.sceneAt(now.hour * 60 + now.minute).id to ""
+                editing = it
                 backToEdit = false
                 place = Place.EDIT
             },
@@ -198,7 +199,7 @@ private fun Root(app: LumaApp) {
         }
         BackHandler(onBack = end)
         val told = if (sample.source == null) data else data.copy(monitor = MonitorState(mapOf(sample.source to Feed(SourceStatus(listOf(sample), null), sample.since))))
-        Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { _, _ -> end() }, { end() })
+        Home(loaded.board, told, Panel.ON, AlertPlan.of(listOf(sample), loaded.settings), emptyList(), end, { end() }, { end() })
     }
 
     // 鳴っているあいだは何より前に出す。その前後の演出は、重大なアラートや設定の作業をふさがない。

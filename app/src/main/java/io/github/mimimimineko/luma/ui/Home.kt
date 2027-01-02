@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Scene
 import io.github.mimimimineko.luma.model.Screen
+import io.github.mimimimineko.luma.ui.edit.EditorStart
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.LocalClock
 import io.github.mimimimineko.luma.ui.item.PHONE_BADGE_SPACE
@@ -85,7 +87,7 @@ fun Home(
     alerts: AlertPlan,
     critical: List<Alert>,
     onAcknowledge: () -> Unit,
-    onEdit: (sceneId: String, screenId: String) -> Unit,
+    onEdit: (EditorStart) -> Unit,
     /** 開くページ。null なら、いつもの最初のページ。 */
     onSettings: (SettingsPage?) -> Unit,
     /** 「確認した」で閉じた知らせを、もう一度出す。 */
@@ -102,7 +104,7 @@ fun Home(
 }
 
 @Composable
-private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> Unit, onSettings: (SettingsPage?) -> Unit, onAcknowledge: (() -> Unit)?, onRecall: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Rotation(board: Board, data: BoardData, onEdit: (EditorStart) -> Unit, onSettings: (SettingsPage?) -> Unit, onAcknowledge: (() -> Unit)?, onRecall: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val portrait = maxHeight > maxWidth
     val scene = board.sceneAt(data.now.hour * 60 + data.now.minute)
     val pages = pagesOf(scene, portrait, data)
@@ -123,13 +125,27 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
     }
 
     val latest by rememberUpdatedState(pages)
+    val opened by rememberUpdatedState(page)
+    val edit by rememberUpdatedState(onEdit)
+    val tall by rememberUpdatedState(portrait)
+    val seen by rememberUpdatedState(data)
     val shift = if (data.settings.shiftPixels) pixelShift(data.now) else 0.dp to 0.dp
     val theme = Themes.of(board.theme)
 
     MotionHost(
         page.key, page.screen.motion,
         Modifier.fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { controls = !controls } }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    // 長く押すと、その枠をすぐ直せる。縦長では並びが変わるので、画面だけを開く。
+                    onLongPress = { at ->
+                        val x = (at.x * Grid.COLS / size.width).toInt()
+                        val y = (at.y * Grid.ROWS / size.height).toInt()
+                        val here = opened
+                        edit(EditorStart(here.scene.id, here.screen.id, here.items.firstOrNull { !tall && x in it.x until it.right && y in it.y until it.bottom && it.shown(seen) }?.id))
+                    },
+                ) { controls = !controls }
+            }
             .pointerInput(Unit) {
                 var moved = 0f
                 detectHorizontalDragGestures(
@@ -156,8 +172,9 @@ private fun Rotation(board: Board, data: BoardData, onEdit: (String, String) -> 
             onRecall()
         }) { Text("閉じた知らせをもう一度出す") }
         if (pages.size > 1) OutlinedButton({ index++ }) { Text("次の画面") }
-        Button({ onEdit(page.scene.id, page.screen.id) }) { Text("配置を変える") }
+        Button({ onEdit(EditorStart(page.scene.id, page.screen.id)) }) { Text("配置を変える") }
         Button({ onSettings(null) }) { Text("設定") }
+        Text("枠を長く押すと、その枠をすぐ直せます", Modifier.align(Alignment.CenterVertically), color = Color(0xFF3F4B50), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

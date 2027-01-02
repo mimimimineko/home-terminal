@@ -1,14 +1,9 @@
 package io.github.mimimimineko.luma.ui.edit
 
-import io.github.mimimimineko.luma.ui.settings.Buttons
-import io.github.mimimimineko.luma.ui.theme.LumaTheme
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,19 +42,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.mimimimineko.luma.data.LineFinder
 import io.github.mimimimineko.luma.data.StationOptions
+import io.github.mimimimineko.luma.model.ArtworkPace
 import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.FrameTemplate
 import io.github.mimimimineko.luma.model.Grid
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.model.ShowWhen
-import io.github.mimimimineko.luma.model.Template
 import io.github.mimimimineko.luma.model.Templates
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKind
@@ -67,18 +65,18 @@ import io.github.mimimimineko.luma.ui.item.ItemKinds
 import io.github.mimimimineko.luma.ui.item.ItemOption
 import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.motion.Motions
+import io.github.mimimimineko.luma.ui.settings.Buttons
+import io.github.mimimimineko.luma.ui.settings.Choice
 import io.github.mimimimineko.luma.ui.settings.FrameLines
 import io.github.mimimimineko.luma.ui.settings.Note
 import io.github.mimimimineko.luma.ui.settings.SettingsPage
 import io.github.mimimimineko.luma.ui.settings.StationChooser
+import io.github.mimimimineko.luma.ui.theme.LumaTheme
 import io.github.mimimimineko.luma.ui.theme.Themes
 import kotlinx.coroutines.delay
 
-/** 何も選んでいないときの札。 */
-internal enum class BoardTab(val label: String) { ADD("項目を足す"), SCREEN("この画面"), WHOLE("全体") }
-
 /** 枠を選んでいるときの札。 */
-private enum class ItemTab(val label: String) { CONTENT("見せ方"), FRAME("枠"), TURN("順に見せる") }
+private enum class ItemTab(val label: String) { CONTENT("中身"), FRAME("見た目"), TURN("順に見せる") }
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) = FilterChip(selected, onClick, { Text(label) })
@@ -96,22 +94,43 @@ private fun <T : Enum<T>> Tabs(all: List<T>, chosen: T, label: (T) -> String, on
 
 @Composable
 internal fun SidePanel(
-    state: EditorState, data: BoardData, tab: BoardTab, onTab: (BoardTab) -> Unit, onTry: () -> Unit, finder: LineFinder,
+    state: EditorState, data: BoardData, tool: EditorTool?, onTool: (EditorTool) -> Unit, onTry: () -> Unit, finder: LineFinder, onArtwork: (ArtworkPace) -> Unit,
     onReplace: () -> Unit, onSettings: (SettingsPage) -> Unit,
 ) {
     val item = state.selected
     if (item != null) return ItemPanel(state, item, data, onTry, finder, onSettings)
-    Tabs(BoardTab.entries, tab, { it.label }, onTab)
-    Scrolling(tab, state.screen.id) {
-        when (tab) {
-            BoardTab.ADD -> {
-                Note("押すと、空いているところに入ります。長く押して画面の上まで引くと、好きなところに置けます。")
+    if (tool == null) return
+    val many = state.scene.screens.size
+    PanelTitle(
+        when (tool) {
+            EditorTool.ADD -> if (state.spot == null) "項目を足す" else "ここに足す"
+            EditorTool.SCREEN -> "画面${state.scene.screens.indexOf(state.screen) + 1}" + if (many > 1) "（${many}枚のうち）" else ""
+            EditorTool.TIME -> "時間帯"
+            else -> tool.label
+        },
+    ) { OutlinedButton({ onTool(tool) }) { Text("閉じる") } }
+    Scrolling(tool, state.screen.id) {
+        when (tool) {
+            EditorTool.ADD -> {
+                if (state.spot == null) Note("押すと、空いているところに入ります。長く押して画面の上まで引くと、好きなところに置けます。")
                 Palette(state, data, state::add, state::add)
             }
-            BoardTab.SCREEN -> ScreenPanel(state, onReplace)
-            BoardTab.WHOLE -> WholePanel(state, data, onSettings)
+            EditorTool.SCREEN -> ScreenPanel(state, onReplace)
+            EditorTool.THEME -> {
+                ThemeCards(state.screen, state.scene.screens.indexOf(state.screen), Themes.of(state.board.theme).id, data) { state.change(state.board.copy(theme = it)) }
+                Choice("絵柄や書体が変わる間隔", ArtworkPace.entries.map { it to it.label }, data.settings.artwork, onArtwork)
+                Note("テーマは、すべての画面に使われます。")
+            }
+            EditorTool.TIME -> ScenePlan(state.board, state.sceneId, state::change)
+            EditorTool.TEMPLATE -> {}
         }
     }
+}
+
+@Composable
+private fun PanelTitle(title: String, action: @Composable () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
+    action()
 }
 
 /** [keys] が変わったら先頭から見せる、縦に送れる場所。 */
@@ -170,7 +189,6 @@ private fun ScreenPanel(state: EditorState, onReplace: () -> Unit) {
     val screen = state.screen
     val theme = Themes.of(state.board.theme)
     val many = state.scene.screens.size > 1
-    Text("画面${state.scene.screens.indexOf(screen) + 1}" + if (many) "（${state.scene.screens.size}枚のうち）" else "", style = MaterialTheme.typography.titleLarge)
     Buttons {
         Button(onReplace) { Text("ひな形に替える") }
         OutlinedButton({ state.addScreen(copyCurrent = true) }) { Text("複製") }
@@ -201,16 +219,6 @@ private fun ScreenPanel(state: EditorState, onReplace: () -> Unit) {
     }
 }
 
-@Composable
-private fun WholePanel(state: EditorState, data: BoardData, onSettings: (SettingsPage) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("テーマ", style = MaterialTheme.typography.titleMedium)
-        ThemeCards(state.screen, state.scene.screens.indexOf(state.screen), Themes.of(state.board.theme).id, data) { state.change(state.board.copy(theme = it)) }
-    }
-    ScenePlan(state.board, state.sceneId, state::change)
-    OutlinedButton({ onSettings(SettingsPage.BOARD) }) { Text("設定を開く") }
-}
-
 // ---------------- 枠を選んでいるとき ----------------
 
 @Composable
@@ -220,8 +228,7 @@ private fun ItemPanel(state: EditorState, item: Item, data: BoardData, onTry: ()
     val kind = ItemKinds.of(face.kind)
     var tab by remember { mutableStateOf(ItemTab.CONTENT) }
     val goal = state.picking
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        Text(goal?.title ?: kind?.label ?: face.kind, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
+    PanelTitle(goal?.title ?: kind?.label ?: face.kind) {
         if (goal != null) TextButton({ state.picking = null }) { Text("やめる") } else OutlinedButton({ state.selectedId = null }) { Text("閉じる") }
     }
     if (goal != null) return Scrolling(goal) {
@@ -260,20 +267,8 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
     val look = theme.look(moodOf(state.screen, 0, data))
     val own = item.showing(face)
     fun set(key: String, value: String) = state.setOption(item.id, at, key, value)
-    if (kind.views.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("見せ方", style = MaterialTheme.typography.titleMedium)
-        val shown = rememberShown(kind.views.size, kind.id)
-        // 置いたばかりの発車標には、まだ時刻表がない。見せ方の違いが分かるよう、見本の時刻で描く。
-        val sampled = kind.id == "station" && data.stations.tables[StationOptions.station(face.options).id]?.value == null
-        val seen = if (sampled) kind.examples.first().data(data, own) else data
-        if (sampled) Note("この一覧の時刻は見本です。")
-        CardGrid(kind.views) { i, v, modifier ->
-            MiniCard(v.label, v.id == view, { state.changeFace { it.copy(view = v.id) } }, modifier) {
-                if (i < shown) ItemMini(own.copy(view = v.id), state.screen, theme, seen, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
-            }
-        }
-    }
-    for (option in kind.options) if (option.views?.contains(view) != false) key(option.key) {
+    // どの駅か、何を書くかなど、決めないと役に立たないものを先に、見せ方をその次に、細かい選び方を最後に並べる。
+    val options = @Composable { all: List<ItemOption> -> for (option in all) if (option.views?.contains(view) != false) key(option.key) {
         when (option) {
             is ItemOption.Text -> TextOption(option, face.options[option.key].orEmpty()) { set(option.key, it) }
             is ItemOption.MetricChoice -> Group(option.label) {
@@ -292,13 +287,38 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
             is ItemOption.Station -> StationChooser(option.label, face.options, data, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
             is ItemOption.Countdown -> CountdownForm(face.options, data.now.toLocalDate()) { options -> state.changeFace { it.copy(options = options) } }
         }
+    } }
+    val (first, rest) = kind.options.partition { it !is ItemOption.Choice && (it !is ItemOption.Text || kind.options.first() is ItemOption.Text) }
+    options(first)
+    if (kind.views.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("見せ方", style = MaterialTheme.typography.titleMedium)
+        val shown = rememberShown(kind.views.size, kind.id)
+        // 置いたばかりの発車標には、まだ時刻表がない。見せ方の違いが分かるよう、見本の時刻で描く。
+        val sampled = kind.id == "station" && data.stations.tables[StationOptions.station(face.options).id]?.value == null
+        val seen = if (sampled) kind.examples.first().data(data, own) else data
+        if (sampled) Note("この一覧の時刻は見本です。")
+        CardGrid(kind.views) { i, v, modifier ->
+            MiniCard(v.label, v.id == view, { state.changeFace { it.copy(view = v.id) } }, modifier) {
+                if (i < shown) ItemMini(own.copy(view = v.id), state.screen, theme, seen, MINI) else Box(Modifier.fillMaxWidth().height(MINI))
+            }
+        }
     }
+    options(rest)
+    settingsOf(kind)?.let { page -> OutlinedButton({ onSettings(page) }) { Text("「${page.label}」の設定を開く") } }
     if (kind.examples.any { it.fits(view) }) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var open by remember { mutableStateOf(false) }
         Text("どんなときに、どう出るか", style = MaterialTheme.typography.titleMedium)
         OutlinedButton({ open = !open }) { Text(if (open) "例を閉じる" else "例を見る") }
         if (open) ExampleList(own, state.screen, theme, data)
     }
+}
+
+/** 枠の外で決める、場所やつなぎ先の設定。電車と監視の値は、選ぶところに行き先がある。 */
+private fun settingsOf(kind: ItemKind): SettingsPage? = when {
+    kind.id == "phone" -> SettingsPage.PHONE
+    kind.category == "天気" || kind.id == "outing" -> SettingsPage.WEATHER
+    kind.id == "monitor" || kind.id == "alerts" -> SettingsPage.MONITOR
+    else -> null
 }
 
 /** 文字の入力。打つのを少し止めるか、ほかへ移ると保存する。1文字ごとに保存すると「元に戻す」が細かくなりすぎる。 */
@@ -335,18 +355,16 @@ private fun Looks(state: EditorState, item: Item, data: BoardData) {
     if (look.tones.distinct().size > 1) Group("背景の色: ${toneNames[item.tone.coerceIn(toneNames.indices)]}") {
         look.tones.forEachIndexed { i, tone -> Swatch(toneNames[i], tone.fill, i == item.tone) { state.changeSelected { it.copy(tone = i) } } }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("大きさ", style = MaterialTheme.typography.titleMedium)
-        Note("枠の角か辺を引いても変えられます。")
-        for ((name, x, y) in listOf(Triple("左の端", -1, 0), Triple("右の端", 1, 0), Triple("上の端", 0, -1), Triple("下の端", 0, 1))) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                for ((label, by) in listOf("縮める" to -1, "広げる" to 1)) {
-                    val next = Grid.stretch(item, x, y, x * by, y * by)
-                    OutlinedButton({ state.put(next) }, enabled = next != item) { Text(label) }
-                }
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("大きさと場所", style = MaterialTheme.typography.titleMedium)
+        Note("枠の角を引くと大きさが、中を引くと場所が変わります。")
+        // 広げる先は右と下。端まで来ていたら、左と上へ広げる。
+        val wider = if (item.right < Grid.COLS) Grid.stretch(item, 1, 0, 1, 0) else Grid.stretch(item, -1, 0, -1, 0)
+        val taller = if (item.bottom < Grid.ROWS) Grid.stretch(item, 0, 1, 0, 1) else Grid.stretch(item, 0, -1, 0, -1)
+        Stepper("横の長さ", "${item.w}マス", "せまく", "広く", item, Grid.stretch(item, 1, 0, -1, 0), wider, state::put)
+        Stepper("縦の長さ", "${item.h}マス", "低く", "高く", item, Grid.stretch(item, 0, 1, 0, -1), taller, state::put)
+        Stepper("横の場所", "", "左へ", "右へ", item, Grid.clamp(item.copy(x = item.x - 1)), Grid.clamp(item.copy(x = item.x + 1)), state::put)
+        Stepper("縦の場所", "", "上へ", "下へ", item, Grid.clamp(item.copy(y = item.y - 1)), Grid.clamp(item.copy(y = item.y + 1)), state::put)
     }
     val watched = item.faces.mapNotNull { ItemKinds.of(it.kind) }.filter { it.notable != null }.distinctBy { it.id }
     if (watched.isNotEmpty()) Column {
@@ -354,6 +372,15 @@ private fun Looks(state: EditorState, item: Item, data: BoardData) {
         for (k in watched) Note((if (watched.size > 1) "${k.label}: " else "「${ShowWhen.NOTABLE.label}」なら、") + k.notableWhen + "。")
     }
     Group("この枠を") { ItemActions(state, item) { label, onClick -> OutlinedButton(onClick) { Text(label) } } }
+}
+
+/** 1マスずつ変える。動かせないほうは押せない。 */
+@Composable
+private fun Stepper(label: String, value: String, less: String, more: String, now: Item, lower: Item, higher: Item, onPut: (Item) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    OutlinedButton({ onPut(lower) }, enabled = lower != now) { Text(less) }
+    if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.titleMedium)
+    OutlinedButton({ onPut(higher) }, enabled = higher != now) { Text(more) }
 }
 
 @Composable
