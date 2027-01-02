@@ -52,4 +52,37 @@ internal object SampleStations {
         val tables = StationTables(omori, pick.line.copy(code = "JK"), order, SOUTH, NORTH, table(NORTH, listOf(at("Omiya"))) + table(SOUTH, listOf(at("Isogo"), at("Ofuna"), at("Sakuragicho"))))
         return StationState(mapOf(pick.id to Feed(tables, read)), if (scene == Scene.PLANNED) emptyMap() else mapOf(pick.line.id to Feed(south + north, read)))
     }
+
+    /** ひな形の見本で、大森といっしょに並べる都営の駅。[order] は上りの端から下りの端へ、間の駅を省いた並び。 */
+    private class Other(val pick: StationPick, val code: String, val order: List<StationName>)
+
+    private fun other(pick: StationPick, code: String, vararg order: Pair<String, String>) =
+        Other(pick, code, order.map { (number, name) -> StationName("odpt.Station:${pick.line.id.substringAfter(':')}.$number", name, code + number) })
+
+    private val others = StationPick.SPARE.drop(1).zip(
+        listOf<(StationPick) -> Other>(
+            { other(it, "A", "20" to "押上", "13" to "日本橋", "12" to "宝町", "11" to "東銀座", "10" to "新橋", "09" to "大門", "08" to "三田", "07" to "泉岳寺", "01" to "西馬込") },
+            { other(it, "I", "27" to "西高島平", "07" to "内幸町", "06" to "御成門", "05" to "芝公園", "04" to "三田", "03" to "白金高輪", "02" to "白金台", "01" to "目黒") },
+            { other(it, "S", "21" to "本八幡", "09" to "馬喰横山", "08" to "岩本町", "07" to "小川町", "06" to "神保町", "05" to "九段下", "04" to "市ヶ谷", "03" to "曙橋", "01" to "新宿") },
+        ),
+    ) { pick, make -> make(pick) }
+
+    /** 何路線か並べるひな形の見本。 */
+    fun several(now: ZonedDateTime): StationState {
+        val own = state(now)
+        val read = now.minusMinutes(1).toInstant()
+        val minute = now.hour * 60 + now.minute
+        val made = others.mapIndexed { i, o ->
+            val here = o.order.first { it.name == o.pick.name }
+            val at = o.order.indexOf(here)
+            val first = minute + 2 + i
+            fun table(direction: String, end: StationName) = listOf("Weekday", "SaturdayHoliday").map { calendar ->
+                DayTable(direction, calendar, emptySet(), Instant.parse("2026-07-17T02:00:00Z"), (0 until 200).map { n -> (first.mod(5) + 300 + n * 5).let { Departure(it, "普通", listOf(end), "$direction-$it") } })
+            }
+            fun train(direction: String, m: Int, from: Int, to: Int?) = TrainSpot("$direction-$m", direction, o.order[from].id, to?.let { o.order[it].id }, 0, 8, read, null)
+            val spots = listOf(train(SOUTH, first, at - 1, null), train(SOUTH, first + 5, at - 3, at - 2), train(NORTH, first, at + 1, null), train(NORTH, first + 5, at + 3, at + 2))
+            Triple(o.pick, StationTables(here, o.pick.line.copy(code = o.code), o.order, SOUTH, NORTH, table(NORTH, o.order.first()) + table(SOUTH, o.order.last())), spots)
+        }
+        return StationState(own.tables + made.associate { (pick, tables) -> pick.id to Feed(tables, read) }, own.spots + made.associate { (pick, _, spots) -> pick.line.id to Feed(spots, read) })
+    }
 }
