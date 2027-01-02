@@ -29,6 +29,11 @@ data class TrainLine(
 
         /** 何も用意しなくても見られる路線。最初の画面に出す。 */
         val OPEN = listOf(TrainLine("odpt.Railway:Toei.Oedo", "大江戸線", "Toei"), TrainLine("odpt.Railway:Toei.Shinjuku", "新宿線", "Toei"))
+        val ASAKUSA = TrainLine("odpt.Railway:Toei.Asakusa", "浅草線", "Toei")
+        val MITA = TrainLine("odpt.Railway:Toei.Mita", "三田線", "Toei")
+
+        /** 何路線か並べるひな形で、リストの路線が足りないときに入れるもの。トークンがなくても出る。 */
+        val SPARE = OPEN + ASAKUSA + MITA
     }
 }
 

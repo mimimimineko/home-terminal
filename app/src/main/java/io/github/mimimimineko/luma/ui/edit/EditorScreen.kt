@@ -114,7 +114,7 @@ fun EditorScreen(
     onSettings: (page: SettingsPage, sceneId: String, screenId: String) -> Unit = { _, _, _ -> },
 ) {
     val change by rememberUpdatedState(onChange)
-    val state = remember { EditorState(board, sceneId, screenId) { change(it) } }
+    val state = remember { EditorState(board, sceneId, screenId, data.settings.trains, data.settings.metrics.map { it.id }) { change(it) } }
     var gallery by remember { mutableStateOf<GalleryUse?>(null) }
     var tab by remember { mutableStateOf(BoardTab.ADD) }
     val scope = rememberCoroutineScope()

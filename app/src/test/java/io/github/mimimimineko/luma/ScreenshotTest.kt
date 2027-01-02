@@ -1,10 +1,5 @@
 package io.github.mimimimineko.luma
 
-import io.github.mimimimineko.luma.ui.item.LineBadge
-import io.github.mimimimineko.luma.data.FarStations
-import io.github.mimimimineko.luma.data.LineShape
-import io.github.mimimimineko.luma.data.StationName
-import io.github.mimimimineko.luma.ui.item.StationMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,42 +15,43 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Rect
-import io.github.mimimimineko.luma.model.TrainAlerts
-import io.github.mimimimineko.luma.data.OdptTrains
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.geometry.Offset
-import io.github.mimimimineko.luma.model.Face
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.mimimimineko.luma.data.FarStations
 import io.github.mimimimineko.luma.data.Feed
+import io.github.mimimimineko.luma.data.LineShape
+import io.github.mimimimineko.luma.data.OdptTrains
 import io.github.mimimimineko.luma.data.Sky
-import io.github.mimimimineko.luma.data.TrainLevel
+import io.github.mimimimineko.luma.data.StationName
 import io.github.mimimimineko.luma.data.StationOptions
 import io.github.mimimimineko.luma.data.StationPick
 import io.github.mimimimineko.luma.data.StationState
+import io.github.mimimimineko.luma.data.TimeOfDay
+import io.github.mimimimineko.luma.data.TrainLevel
 import io.github.mimimimineko.luma.data.TrainLine
 import io.github.mimimimineko.luma.data.TrainState
 import io.github.mimimimineko.luma.data.TrainStatus
-import io.github.mimimimineko.luma.data.TimeOfDay
 import io.github.mimimimineko.luma.display.Panel
 import io.github.mimimimineko.luma.link.Morning
 import io.github.mimimimineko.luma.link.NextAlarm
@@ -65,19 +61,23 @@ import io.github.mimimimineko.luma.model.AlertShape
 import io.github.mimimimineko.luma.model.AlertSign
 import io.github.mimimimineko.luma.model.Board
 import io.github.mimimimineko.luma.model.Defaults
+import io.github.mimimimineko.luma.model.Face
 import io.github.mimimimineko.luma.model.Item
 import io.github.mimimimineko.luma.model.Screen
 import io.github.mimimimineko.luma.model.Templates
+import io.github.mimimimineko.luma.model.TrainAlerts
 import io.github.mimimimineko.luma.ui.AlertPlan
 import io.github.mimimimineko.luma.ui.Home
+import io.github.mimimimineko.luma.ui.ScreenView
 import io.github.mimimimineko.luma.ui.edit.EditorScreen
 import io.github.mimimimineko.luma.ui.edit.ScreenMini
-import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.item.BoardData
 import io.github.mimimimineko.luma.ui.item.ItemKinds
+import io.github.mimimimineko.luma.ui.item.LineBadge
 import io.github.mimimimineko.luma.ui.item.LocalClock
 import io.github.mimimimineko.luma.ui.item.SampleStations
-import io.github.mimimimineko.luma.ui.ScreenView
+import io.github.mimimimineko.luma.ui.item.StationMark
+import io.github.mimimimineko.luma.ui.item.trainAlerts
 import io.github.mimimimineko.luma.ui.moodOf
 import io.github.mimimimineko.luma.ui.morning.MorningScreen
 import io.github.mimimimineko.luma.ui.morning.Scene
@@ -503,7 +503,7 @@ class ScreenshotTest {
 
     /** ひな形を、縮めた一覧にする。 */
     private fun templates(name: String, from: Int, theme: LumaTheme) {
-        val data = trains(Samples.data(sky = Sky.SUNNY, alerts = true), "大江戸線" to late, "新宿線" to fine).let { it.copy(stations = SampleStations.state(it.now)) }
+        val data = trains(Samples.data(sky = Sky.SUNNY, alerts = true), "大江戸線" to late, "新宿線" to fine).let { it.copy(stations = SampleStations.several(it.now)) }
         val screens = Templates.all.flatMap { it.screens }.drop(from).take(9)
         shoot(name, data) {
             Column { screens.chunked(3).forEach { row -> Row { for (s in row) ScreenMini(s, 0, theme, data, Modifier.weight(1f).padding(3.dp)) } } }
@@ -514,6 +514,7 @@ class ScreenshotTest {
     @Test fun templatesB() = templates("templates-b", 9, StandardTheme)
     @Test fun templatesC() = templates("templates-c", 18, NatureTheme)
     @Test fun templatesD() = templates("templates-d", 27, StandardTheme)
+    @Test fun templatesE() = templates("templates-e", Templates.all.takeWhile { it.group != "季節と行事" }.sumOf { it.screens.size }, NatureTheme)
 
     /** 項目1つの見せ方を、ぜんぶ並べる。 */
     private fun views(name: String, vararg kinds: String) {
@@ -596,6 +597,9 @@ class ScreenshotTest {
         }
     }
 
+    /** ひな形の一覧を、分類で絞る。札には数も書いてある。 */
+    private fun group(name: String) = tap("$name ${Templates.all.count { it.group == name }}")
+
     private fun edit(name: String, screen: String = "day-2", data: BoardData = Samples.data(sky = Sky.SUNNY), steps: () -> Unit) {
         shoot(name, data) { EditorScreen(Board("nature"), data, "day", screen, {}, {}) }
         steps()
@@ -611,8 +615,8 @@ class ScreenshotTest {
 
     @Test fun editorAdd() = edit("editor-add") { tap("電車") }
     @Test fun editorGallery() = edit("editor-gallery") { tap("ひな形") }
-    @Test fun editorGalleryTrains() = edit("editor-gallery-trains") { tap("ひな形"); tap("電車") }
-    @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); tap("画面の組"); tap("朝の支度の3枚") }
+    @Test fun editorGalleryTrains() = edit("editor-gallery-trains") { tap("ひな形"); group("電車 1〜4路線用") }
+    @Test fun editorGallerySets() = edit("editor-gallery-sets") { tap("ひな形"); group("画面の組"); tap("朝の支度の3枚") }
     @Test fun editorScreenTab() = edit("editor-screen") { tap("この画面") }
     @Test fun editorWhole() = edit("editor-whole") { tap("全体") }
     @Test fun editorAddScreen() = edit("editor-add-screen") { tap("＋ 画面を足す") }
