@@ -16,6 +16,7 @@
 
 - 時計、日付(月日だけ、曜日だけ、和暦、日めくり、カレンダー、次の祝日など)、世界時計、天気(いま・時間ごと・週間・雨・湿度や紫外線)、日の出と日の入り、監視の状態・アラート・グラフ
 - お出かけ前の確認。傘、服装、気温、電車、紫外線を1つの枠にまとめます
+- QRコード。来客が読み取るだけでつながる Wi-Fi のQRコードと、好きな文字(URL、電話番号、メモなど)のQRコードを、画面に置けます。Wi-Fi のパスワードは暗号化して保存します
 - カウントダウン。「毎月25日、土日祝なら直前の平日」「第2金曜日」「月末」のようなくり返しも選べます。祝日は法律の決まりから計算するので、年が変わっても動きます
 - 天気の情報源は、気象庁と Open-Meteo から選べます。気象庁を選ぶと、天気、最高と最低の気温、降水確率、3時間ごとの天気を、発表のとおりに出します。Yahoo! JAPAN の Client ID を入れると、これから1時間の雨も出せます
 - 季節、天気、時間帯、曜日、祝日に合わせて変わることば。数文字、ひとこと、短い文、長い文から選べます
@@ -48,6 +49,7 @@ Android 8.0 以降で動きます。画面を軽く触ると「次の画面」�
 | 天気 | 市区町村の名前で探します。日本の市区町村は端末の中の一覧、海外は Open-Meteo を使います(初期値は東京)。気象庁も Open-Meteo も鍵はいりません。これから1時間の雨には、本人の [Yahoo!デベロッパーネットワーク](https://developer.yahoo.co.jp/)の Client ID が要ります |
 | Grafana | URL と、権限が Viewer のサービスアカウントのトークン。グラフには Prometheus のデータソース UID と式 |
 | Zabbix | URL と API トークン。グラフにはアイテム ID |
+| 来客用Wi-Fi | Wi-Fi の名前(SSID)、暗号化の種類、パスワード |
 | 電車の運行状況 | 都営はなし。ほかは[公共交通オープンデータセンター](https://developer.odpt.org/)のアクセストークン。JR東日本や私鉄の一部は「公共交通オープンデータチャレンジ2026」のトークン、東京メトロなどは通常のトークン |
 | スマホの目覚まし | スマホの WakeClock。Luma の設定で「スマホとつなぐ」を押し、出た番号を WakeClock の「Lumaとつなぐ」に入れます |
 | 画面を消す | 端末管理の許可。Android 14 以降は「画面をオンにする」の許可も |
@@ -117,6 +119,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 - これから1時間の雨(Client ID を入れたとき): [Webサービス by Yahoo! JAPAN](https://developer.yahoo.co.jp/sitemap/)
 - 運行状況: [公共交通オープンデータセンター](https://www.odpt.org/)。正確さや完全さは保証されません。表示の内容を交通事業者へ直接問い合わせないでください。問い合わせ先は [Issues](https://github.com/mimimimineko/home-terminal/issues) です
 - 都営の運行状況: 東京都交通局、[運行情報](https://ckan.odpt.org/dataset/r_train_status-toei)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja))。見出しを付けて表示
+- QRコード: [ZXing](https://github.com/zxing/zxing)(Apache License 2.0)。QRコードは株式会社デンソーウェーブの登録商標です
 - 市区町村の位置: [Geolonia 住所データ](https://github.com/geolonia/japanese-addresses)(CC BY 4.0)を `tools/municipalities.py` で加工
 - 書体: Barlow Semi Condensed、Zen Kaku Gothic New、Zen Maru Gothic、Zen Old Mincho(SIL Open Font License、`third_party/fonts`)。Zen の3書体は、秒が進んでも文字が動かないように、数字の幅を `tools/tabular_digits.py` でそろえています。路線記号と駅番号の文字は、Hind、Mukta、League Spartan、Jost、Play、Roboto Condensed、Maven Pro、Barlow の英数字だけを `tools/sign_fonts.py` で取り出したものです。鉄道会社の書体そのものではなく、似たものを選んでいます
 - 路線カラーと記号: 見分けるための目安で、鉄道会社の公式の図柄は使っていません。都営は東京都交通局のデータの色、ほかは近い色です

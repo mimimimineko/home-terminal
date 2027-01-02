@@ -44,6 +44,9 @@ sealed interface ItemOption {
 
     /** カウントダウンする日の決め方。 */
     data class Countdown(override val key: String, override val label: String) : ItemOption
+
+    /** 来客に教えるWi-Fi。どの枠でも同じなので、設定のページで入れる。 */
+    data class Wifi(override val key: String, override val label: String) : ItemOption
 }
 
 /** 画面に置ける項目の種類。増やすときは1つ作って [ItemKinds.all] に並べる。 */
@@ -241,6 +244,23 @@ object ItemKinds {
                 ItemOption.Choice("topic", "話題", Topic.entries.map { it.id to it.label }, setOf("few", "one", "short")) { Topic.ALL.id },
             ),
             examples = Examples.phrases,
+        ),
+        ItemKind(
+            "wifi", "来客用Wi-Fi", "QRコード", 5, 3,
+            listOf(ItemView("named", "QRコードと名前") { WifiCode() }, ItemView("code", "QRコードだけ") { WifiCodeOnly() }),
+            options = listOf(
+                ItemOption.Wifi("wifi", "共有するWi-Fi"),
+                choice("password", "パスワードの文字", "no" to "出さない", "yes" to "出す", views = setOf("named")),
+            ),
+            examples = Examples.wifi,
+        ),
+        ItemKind(
+            "qr", "好きな文字のQRコード", "QRコード", 5, 3,
+            listOf(ItemView("named", "QRコードとことば") { TextCode() }, ItemView("code", "QRコードだけ") { TextCodeOnly() }),
+            options = listOf(
+                ItemOption.Text("text", "QRコードにする文字（URL、電話番号、メモなど）", "https://example.com", lines = 4),
+                ItemOption.Text("title", "添えることば（空なら、QRコードの中身を出します）", "うちのアルバム", setOf("named")),
+            ),
         ),
     )
 

@@ -73,6 +73,7 @@ data class Settings(
     /** この端末の通信と電池を、画面の端に出すか。 */
     val networkSign: CornerSign = CornerSign.ALWAYS,
     val batterySign: CornerSign = CornerSign.ALWAYS,
+    val guest: GuestWifi = GuestWifi(),
 ) {
     fun signOf(severity: Severity): AlertSign = when (severity) {
         Severity.CRITICAL -> criticalSign
@@ -86,6 +87,19 @@ data class Settings(
         Severity.INFO -> this
     }
 }
+
+/** Wi-Fiの暗号化。[code] は、QRコードの中での書き方。WPA2とWPA3は同じ書き方になる。 */
+@Serializable
+enum class WifiLock(val label: String, val code: String) { WPA("WPA・WPA2・WPA3", "WPA"), WEP("WEP", "WEP"), OPEN("なし", "nopass") }
+
+/** 来客に教えるWi-Fi。パスワードはここには入れない。[io.github.mimimimineko.luma.data.SecretStore] を参照。 */
+@Serializable
+data class GuestWifi(
+    val name: String = "",
+    val lock: WifiLock = WifiLock.WPA,
+    /** 名前を電波に出していないとき true。 */
+    val hidden: Boolean = false,
+)
 
 /** アラートを出す形。全画面のほかは、いつもの画面を縮めて場所を空けるので、表示を隠さない。 */
 @Serializable

@@ -285,6 +285,9 @@ private fun Content(state: EditorState, item: Item, at: Int, kind: ItemKind, dat
             }
             is ItemOption.Lines -> FrameLines(option.label, data.settings.trains, face.options, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
             is ItemOption.Station -> StationChooser(option.label, face.options, data, finder, { onSettings(SettingsPage.TRAIN) }) { options -> state.changeFace { it.copy(options = options) } }
+            is ItemOption.Wifi -> Group("${option.label}: ${data.settings.guest.name.ifBlank { "まだ決めていません" }}") {
+                OutlinedButton({ onSettings(SettingsPage.GUEST) }) { Text(if (data.settings.guest.name.isBlank()) "設定でWi-Fiを入れる" else "設定で変える") }
+            }
             is ItemOption.Countdown -> CountdownForm(face.options, data.now.toLocalDate()) { options -> state.changeFace { it.copy(options = options) } }
         }
     } }

@@ -53,6 +53,7 @@ import io.github.mimimimineko.luma.data.CheckTarget
 import io.github.mimimimineko.luma.data.Feed
 import io.github.mimimimineko.luma.data.TrainDesk
 import io.github.mimimimineko.luma.data.TrainOperator
+import io.github.mimimimineko.luma.data.code
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.Severity
 import io.github.mimimimineko.luma.model.Source
@@ -77,6 +78,7 @@ enum class SettingsPage(val label: String, val group: String, /** 探すとき�
     TRAIN("電車", "出す情報", listOf("路線", "路線記号", "駅番号", "札の形", "路線カラー", "トークン", "都営", "運行状況", "発車標")),
     MONITOR("サーバーの監視", "出す情報", listOf("Zabbix", "Grafana", "証明書", "自己証明書", "グラフ", "トークン", "URL")),
     PHONE("スマホの目覚まし", "出す情報", listOf("WakeClock", "アラーム", "朝焼け", "音量", "スヌーズ")),
+    GUEST("来客用Wi-Fi", "出す情報", listOf("QRコード", "Wi-Fi", "WiFi", "SSID", "パスワード", "ゲスト", "共有")),
     ALERT("アラートの知らせ方", "知らせと端末", listOf("全画面", "L字", "バナー", "テロップ", "点滅", "遅延", "運休", "通知")),
     LIGHT("明るさと消灯", "知らせと端末", listOf("輝度", "照度センサー", "暗い", "画面を消す", "夜")),
     DEVICE("つけっぱなしの備え", "知らせと端末", listOf("再起動", "自動で開く", "許可", "焼き付き", "電池", "バッテリー", "充電", "Wi-Fi", "ネットワーク")),
@@ -112,6 +114,11 @@ private fun summary(page: SettingsPage, config: LumaConfig, data: BoardData, ove
             data.monitor.sources.values.any { it.error != null },
         )
         SettingsPage.PHONE -> data.phone?.let { Summary("${s.phone.name}、${it.short}", it.trouble) } ?: Summary("つないでいません")
+        SettingsPage.GUEST -> when {
+            s.guest.name.isBlank() -> Summary("決めていません")
+            s.guest.code(data.guestPassword) == null -> Summary("${s.guest.name}、パスワードがありません", true)
+            else -> Summary(s.guest.name)
+        }
         SettingsPage.ALERT -> Summary("監視の重大は${s.signOf(Severity.CRITICAL).shape.label}、運休は${s.trainAlerts.stop.shape.label}")
         SettingsPage.CONNECT -> links(config, data).count { it.feeds.any { f -> f.error != null } }.let { Summary(if (it == 0) "まとめて確かめられます" else "${it}つがつながりません", it > 0) }
         SettingsPage.DEVICE -> if (s.startOnBoot && !overlay) Summary("自動で開く許可がありません", true) else Summary(if (s.startOnBoot) "再起動後に自動で開く" else "自動では開かない")
@@ -225,6 +232,7 @@ private fun Page(page: SettingsPage, app: LumaApp, config: LumaConfig, data: Boa
     SettingsPage.TRAIN -> TrainSection(app, data) { onPage(SettingsPage.ALERT) }
     SettingsPage.MONITOR -> MonitorSection(app, config, data)
     SettingsPage.PHONE -> PhoneSection(app, config.settings.phone, data)
+    SettingsPage.GUEST -> GuestSection(app, config.settings.guest, data.guestPassword)
     SettingsPage.ALERT -> AlertSection(app, config, data, onTrial)
     SettingsPage.CONNECT -> ConnectionSection(app, config, data, onPage)
     SettingsPage.DEVICE -> DeviceSection(app, config, data)
