@@ -26,9 +26,11 @@ import io.github.mimimimineko.luma.LumaApp
 import io.github.mimimimineko.luma.display.LightPolicy
 import io.github.mimimimineko.luma.display.ScreenOffAdmin
 import io.github.mimimimineko.luma.display.WakePermission
+import io.github.mimimimineko.luma.model.CornerSign
 import io.github.mimimimineko.luma.model.DisplaySettings
 import io.github.mimimimineko.luma.model.LumaConfig
 import io.github.mimimimineko.luma.model.OffMode
+import io.github.mimimimineko.luma.ui.item.BoardData
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -109,12 +111,21 @@ internal fun LightSection(app: LumaApp, display: DisplaySettings) {
 }
 
 @Composable
-internal fun DeviceSection(app: LumaApp, config: LumaConfig) {
+internal fun DeviceSection(app: LumaApp, config: LumaConfig, data: BoardData) {
     val context = LocalContext.current
+    val address by app.link.address.collectAsStateWithLifecycle()
     var overlay by remember { mutableStateOf(SystemSettings.canDrawOverlays(context)) }
     LifecycleResumeEffect(Unit) {
         overlay = SystemSettings.canDrawOverlays(context)
         onPauseOrDispose { }
+    }
+    Card("電池とネットワーク") {
+    val (battery, network) = data.device
+    Note("ネットワーク: " + (network?.detail ?: "確かめています") + (address?.let { "\nアドレス: ${it.substringBefore(':')}" } ?: ""), error = network?.trouble == true)
+    Note("電池: " + (battery?.detail ?: "この端末では分かりません"), error = battery?.low == true)
+    val signs = CornerSign.entries.map { it to it.label }
+    Choice("ネットワークを画面の右下に出す", signs, config.settings.networkSign) { v -> app.updateSettings { it.copy(networkSign = v) } }
+    Choice("電池の残りを画面の右下に出す", signs, config.settings.batterySign) { v -> app.updateSettings { it.copy(batterySign = v) } }
     }
     Card {
     Toggle("焼き付きを防ぐため表示位置をずらす", config.settings.shiftPixels) { v -> app.updateSettings { it.copy(shiftPixels = v) } }
