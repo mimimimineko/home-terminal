@@ -1,5 +1,7 @@
 package io.github.mimimimineko.luma.model
 
+import io.github.mimimimineko.luma.data.FrameOptions
+import io.github.mimimimineko.luma.data.FrameSource
 import io.github.mimimimineko.luma.data.Holidays
 import io.github.mimimimineko.luma.data.LineShape
 import io.github.mimimimineko.luma.data.StationOptions
@@ -10,6 +12,7 @@ import io.github.mimimimineko.luma.data.TrainOperator
 import io.github.mimimimineko.luma.data.TrainOptions
 import java.time.LocalDateTime
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
 
 @Serializable
 data class LumaConfig(
@@ -25,6 +28,16 @@ data class LumaConfig(
     /** 時刻表を取りに行く駅。 */
     val stations: List<StationPick>
         get() = faces.filter { it.kind == "station" }.map { StationOptions.station(it.options) }.distinctBy { it.id }
+
+    /** 枠に入れた写真と動画のファイル。 */
+    val frameFiles: Set<String>
+        get() = frames.flatMap { it.files }.toSet()
+
+    /** 中身を読みに行く共有リンク。 */
+    val albums: Set<HttpUrl>
+        get() = frames.filter { it.source == FrameSource.GOOGLE }.mapNotNull { it.album }.toSet()
+
+    private val frames get() = faces.filter { it.kind == FrameOptions.KIND }.map { FrameOptions(it.options) }
 
     private val faces get() = board.scenes.flatMap { it.screens }.flatMap { it.items }.flatMap { it.faces }
 }

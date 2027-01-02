@@ -2,6 +2,7 @@ package io.github.mimimimineko.luma.ui.item
 
 import androidx.compose.runtime.Composable
 import io.github.mimimimineko.luma.data.CountdownPlan
+import io.github.mimimimineko.luma.data.FrameOptions
 import io.github.mimimimineko.luma.data.PhraseSize
 import io.github.mimimimineko.luma.data.RainWords
 import io.github.mimimimineko.luma.data.StationOptions
@@ -44,6 +45,9 @@ sealed interface ItemOption {
 
     /** カウントダウンする日の決め方。 */
     data class Countdown(override val key: String, override val label: String) : ItemOption
+
+    /** 写真の枠に出すものと、替わり方。 */
+    data class Photos(override val key: String, override val label: String) : ItemOption
 }
 
 /** 画面に置ける項目の種類。増やすときは1つ作って [ItemKinds.all] に並べる。 */
@@ -61,6 +65,8 @@ class ItemKind(
     val notableWhen: String = "",
     /** 「変化があるときだけ」を選んだとき、いま出すべきか。null ならその条件を選べない。 */
     val notable: ((BoardData, Map<String, String>) -> Boolean)? = null,
+    /** 写真のように、枠の端まで余白も縁取りもなしで描くなら true。 */
+    val bleed: Boolean = false,
 ) {
     fun view(id: String): ItemView = views.firstOrNull { it.id == id } ?: views.first()
 }
@@ -241,6 +247,16 @@ object ItemKinds {
                 ItemOption.Choice("topic", "話題", Topic.entries.map { it.id to it.label }, setOf("few", "one", "short")) { Topic.ALL.id },
             ),
             examples = Examples.phrases,
+        ),
+        ItemKind(
+            FrameOptions.KIND, "写真と動画", "写真と動画", 5, 4,
+            listOf(
+                ItemView("fill", "枠いっぱいに") { PhotoFrame(PhotoFit.FILL) },
+                ItemView("fit", "全体を見せる") { PhotoFrame(PhotoFit.WHOLE) },
+                ItemView("paper", "白いふち") { PhotoFrame(PhotoFit.PAPER) },
+            ),
+            options = listOf(ItemOption.Photos(FrameOptions.SOURCE, "出すもの")),
+            bleed = true,
         ),
     )
 

@@ -34,6 +34,7 @@
 - 部屋の明るさに合わせた輝度調整と、暗くなったときの消灯
 - 12x8 マスの自由な配置。何枚でも画面を作って順番を並び替えられ、9種類の動きで自動的に切り替わります。「流れて並び替わる」では、続けて出る項目が大きさを変えながら次の配置へ動きます
 - 1日中同じ配置にも、朝・昼・夜で分けることもできます。ある時間帯の配置を、ほかの時間帯へ上書きできます
+- 写真と動画の枠。端末のファイル、Googleフォトの共有リンク、YouTubeの動画や再生リストから選べます
 - 1つの枠に複数の項目を入れて、枠の中身だけを順に入れ替えることもできます。何ページかに分かれる枠と、中身が入れ替わる枠は、手でも送れます
 - テーマ: 標準、白地に黒、黒地に白、自然の風景(12か所の絵が、日付・季節・時間帯・天気で変わります)
 
@@ -101,6 +102,7 @@ JDK 17 以降と Android SDK 37.1 が必要です。
 | 画面と枠のひな形 | `model/ScreenTemplates.kt`、`model/FrameTemplates.kt`。変えたら `LUMA_PICTURES=write ./gradlew testDebugUnitTest --tests '*PicturesTest*'` で見本の絵を描き直す |
 | おまかせのことば | `data/PhraseBook.kt` |
 | 表示の例 | `ui/item/Examples.kt` |
+| 写真と動画の枠 | `ui/item/PhotoItems.kt`、共有リンクの読み取りは `data/SharedAlbum.kt`、YouTubeは `ui/item/YouTubePlayer.kt` |
 | 項目ごとの選択肢 | `ui/item/ItemKinds.kt` の `ItemOption` |
 | 設定のページ | `ui/settings/SettingsScreen.kt` の `SettingsPage` |
 | テーマ | `LumaTheme` を実装して `Themes.all` |
