@@ -56,10 +56,10 @@ data class BoardData(
     val stations: StationState = StationState(),
     /** Luma を動かしている、この端末。 */
     val device: DeviceState = DeviceState(),
-    /** 来客用Wi-Fiのパスワード。保存していなければ空。 */
-    val guestPassword: String = "",
     /** 写真の枠で使っている共有リンクの中身。 */
     val albums: Map<HttpUrl, Feed<Album>> = emptyMap(),
+    /** 来客用Wi-Fiのパスワード。保存していなければ空。 */
+    val guestPassword: String = "",
 ) {
 
     val sun: SunTimes = SunTimes.of(now.toLocalDate(), settings.place.latitude, settings.place.longitude, now.zone)

@@ -134,7 +134,7 @@ private fun Root(app: LumaApp) {
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     // 配置画面から設定を開いたときは、閉じると配置画面に戻る。
     var backToEdit by rememberSaveable { mutableStateOf(false) }
-    val data = BoardData(now, loaded.settings, remember(weather, rain) { weather.value?.let { weather.copy(value = it.copy(soon = rain.value.orEmpty())) } ?: weather }, monitor, trains, phone, stations, device, guestPassword, albums)
+    val data = BoardData(now, loaded.settings, remember(weather, rain) { weather.value?.let { weather.copy(value = it.copy(soon = rain.value.orEmpty())) } ?: weather }, monitor, trains, phone, stations, device, albums, guestPassword)
     val alerts = AlertPlan.of(monitor.alerts, data.trainAlerts(loaded.trainLines), loaded.settings, stillClosed(acknowledged, now.toInstant(), loaded.settings.trainAlerts.againMinutes))
     var trial by remember { mutableStateOf<Alert?>(null) }
     // 暗い部屋で設定しているあいだに消えないよう、開いたときに長めに点けておく。

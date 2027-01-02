@@ -46,11 +46,11 @@ sealed interface ItemOption {
     /** カウントダウンする日の決め方。 */
     data class Countdown(override val key: String, override val label: String) : ItemOption
 
-    /** 来客に教えるWi-Fi。どの枠でも同じなので、設定のページで入れる。 */
-    data class Wifi(override val key: String, override val label: String) : ItemOption
-
     /** 写真の枠に出すものと、替わり方。 */
     data class Photos(override val key: String, override val label: String) : ItemOption
+
+    /** 来客に教えるWi-Fi。どの枠でも同じなので、設定のページで入れる。 */
+    data class Wifi(override val key: String, override val label: String) : ItemOption
 }
 
 /** 画面に置ける項目の種類。増やすときは1つ作って [ItemKinds.all] に並べる。 */
@@ -252,6 +252,16 @@ object ItemKinds {
             examples = Examples.phrases,
         ),
         ItemKind(
+            FrameOptions.KIND, "写真と動画", "写真と動画", 5, 4,
+            listOf(
+                ItemView("fill", "枠いっぱいに") { PhotoFrame(PhotoFit.FILL) },
+                ItemView("fit", "全体を見せる") { PhotoFrame(PhotoFit.WHOLE) },
+                ItemView("paper", "白いふち") { PhotoFrame(PhotoFit.PAPER) },
+            ),
+            options = listOf(ItemOption.Photos(FrameOptions.SOURCE, "出すもの")),
+            bleed = true,
+        ),
+        ItemKind(
             "wifi", "来客用Wi-Fi", "QRコード", 5, 3,
             listOf(ItemView("named", "QRコードと名前") { WifiCode() }, ItemView("code", "QRコードだけ") { WifiCodeOnly() }),
             options = listOf(
@@ -267,16 +277,6 @@ object ItemKinds {
                 ItemOption.Text("text", "QRコードにする文字（URL、電話番号、メモなど）", "https://example.com", lines = 4),
                 ItemOption.Text("title", "添えることば（空なら、QRコードの中身を出します）", "うちのアルバム", setOf("named")),
             ),
-        ),
-        ItemKind(
-            FrameOptions.KIND, "写真と動画", "写真と動画", 5, 4,
-            listOf(
-                ItemView("fill", "枠いっぱいに") { PhotoFrame(PhotoFit.FILL) },
-                ItemView("fit", "全体を見せる") { PhotoFrame(PhotoFit.WHOLE) },
-                ItemView("paper", "白いふち") { PhotoFrame(PhotoFit.PAPER) },
-            ),
-            options = listOf(ItemOption.Photos(FrameOptions.SOURCE, "出すもの")),
-            bleed = true,
         ),
     )
 
